@@ -53,6 +53,26 @@ class OrderBuilderTest extends TestCase
         );
     }
 
+    public function testCompleteOrderIsNoLongerWithTheCourierAfterAMonth(): void
+    {
+        $orders = [
+            1 => $this->order(['created_at' => gmdate('Y-m-d H:i:s', strtotime('-29 days'))]),
+            2 => $this->order(['created_at' => gmdate('Y-m-d H:i:s', strtotime('-31 days'))]),
+        ];
+
+        self::assertSame(['shipped', 'completed'], $this->values('getStatus', $orders, []));
+        // Its parcel can still be looked up.
+        self::assertSame([1, 1], array_map('count', $this->values('getShipments', $orders, [])));
+    }
+
+    /** The label may have been printed before the order was canceled. */
+    public function testNoParcelToTrackForACanceledOrder(): void
+    {
+        $orders = [1 => $this->order(['state' => 'canceled']), 2 => $this->order(['state' => 'closed'])];
+
+        self::assertSame([0, 1], array_map('count', $this->values('getShipments', $orders, [])));
+    }
+
     public function testStatusNamesOfTheStoreOnlyWhenItWantsThem(): void
     {
         $orders = [
@@ -110,7 +130,10 @@ class OrderBuilderTest extends TestCase
         $config->method('isStoreStatusShown')->willReturn($settings['store_status'] ?? false);
         $shipments = $this->createStub(Shipments::class);
         $shipments->method('get')->willReturnCallback(static fn (array $orders) => array_map(
-            static fn () => ['handed_over' => true, 'shipments' => [new CustomerOrderShipment('DHL', 'N1', null)]],
+            static fn () => [
+                'handed_over' => Shipments::HANDED_OVER_ALL,
+                'shipments' => [new CustomerOrderShipment('DHL', 'N1', null)],
+            ],
             $orders
         ));
         $items = $this->createStub(Items::class);

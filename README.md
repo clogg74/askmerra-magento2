@@ -427,10 +427,11 @@ curl -i https://www.example.com/rest/V1/askmerra/orders \
 | Order in Magento | In the chat |
 | --- | --- |
 | New, pending payment, payment review | Order placed |
-| Processing | Being prepared; *Handed to the courier* once it has a Magento shipment (or a tracking number, if [the ERP settings](#tracking-written-by-an-erp) say so) |
-| Complete | Handed to the courier; *Completed* when there was nothing to ship (downloads, services, store pickup) |
+| Processing | Being prepared |
+| Any of these with a Magento shipment (or a tracking number, if [the ERP settings](#tracking-written-by-an-erp) say so) | Handed to the courier; *Partly handed to the courier* while products of the order still wait for a shipment |
+| Complete | Handed to the courier; *Completed* 30 days after the order, or when there was nothing to ship (downloads, services, store pickup) |
 | A status chosen under *Statuses that mean "delivered"* | Delivered |
-| On hold, canceled, closed | On hold, canceled, refunded |
+| On hold, canceled, closed | On hold, canceled (without tracking), refunded |
 
 Magento's *Complete* means invoiced and shipped - not that the parcel arrived. If the store records
 deliveries with a status of its own (from the courier or an ERP), choose that status; if it does not,

@@ -19,8 +19,11 @@ class OrderBuilder
     private const MAX_STATUS_LABEL = 80;
     private const MAX_ESTIMATED_DELIVERY = 60;
 
-    /** An estimated delivery is often a text without a year: later it would be taken for this year's. */
-    private const ESTIMATED_DELIVERY_DAYS = 30;
+    /**
+     * Days a parcel can reasonably be on its way. Later an estimated delivery, often a text without a
+     * year, would be taken for this year's, and "handed to the courier" for news.
+     */
+    private const RECENT_DAYS = 30;
 
     public function __construct(
         private readonly Config $config,
@@ -49,14 +52,15 @@ class OrderBuilder
         foreach ($orders as $orderId => $order) {
             $placedAt = new \DateTimeImmutable($order['created_at'], new \DateTimeZone('UTC'));
             $placedOn = $placedAt->setTimezone($timezone)->format('Y-m-d');
+            $isRecent = $placedAt > new \DateTimeImmutable('-' . self::RECENT_DAYS . ' days');
             $status = $this->statusMapper->map(
                 $order['state'],
                 $order['status'],
                 $order['has_shipping'],
                 $shipments[$orderId]['handed_over'],
+                $isRecent,
                 $deliveredStatuses
             );
-            $isRecent = $placedAt > new \DateTimeImmutable('-' . self::ESTIMATED_DELIVERY_DAYS . ' days');
 
             $result[] = new CustomerOrder(
                 $order['number'],
@@ -70,7 +74,8 @@ class OrderBuilder
                         self::MAX_ESTIMATED_DELIVERY
                     )
                     : null,
-                $shipments[$orderId]['shipments'],
+                // A label printed before the order was canceled leads nowhere.
+                $status === StatusMapper::CANCELED ? [] : $shipments[$orderId]['shipments'],
                 $items[$orderId]['items'] ?? [],
                 $items[$orderId]['more'] ?? 0
             );

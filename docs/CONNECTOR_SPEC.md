@@ -181,7 +181,7 @@ at most 256 KB. No other authentication.
 | `orders` | At most 10 |
 | `number` | <= 64 characters |
 | `placed_on` | `YYYY-MM-DD` in the storefront's time zone |
-| `status` | `pending`, `processing`, `shipped` (handed to the courier), `delivered`, `completed`, `on_hold`, `canceled`, `refunded`, `unknown` |
+| `status` | `pending`, `processing`, `partly_shipped` (the courier has some of the products), `shipped` (handed to the courier), `delivered`, `completed`, `on_hold`, `canceled`, `refunded`, `unknown` |
 | `status_label` | <= 80. Only when the store shows its own status names |
 | `estimated_delivery` | <= 60, a date or a short text |
 | `shipments` | At most 5: `courier` <= 60, `tracking_number` <= 64 (never cut: leave a longer one out), `tracking_url` <= 2,048, http(s), without user and password |
@@ -404,11 +404,14 @@ The contract is in 2.5. What the store does with it:
   more zeros in front, then the newest one that ends with it (at least 4 digits). It may be older than the
   recent ones, but has to pass the same rules. "Does not exist", "somebody else's" and "outside the period"
   get the same answer: an empty list.
-- **Status**: a status chosen as "delivered" -> `delivered`, whatever else is true. Otherwise: new and
-  awaiting payment -> `pending`; being processed -> `processing`, or `shipped` when it was handed over;
-  complete -> `shipped`, or `completed` when there was nothing to ship (downloads, services, store pickup);
-  on hold, canceled, refunded as they are. Handed over = the platform has a shipment, or the order has
-  tracking and the store says that means the same. "Complete" is never called delivered.
+- **Status**: a status chosen as "delivered" -> `delivered`, whatever else is true. Otherwise: an open
+  order (new, awaiting payment, being processed) that was handed over -> `shipped`, or `partly_shipped`
+  while some of its products still wait for a shipment; not handed over -> `pending` when new or awaiting
+  payment, `processing` when being processed. Complete -> `shipped`, or `completed` 30 days after the order
+  (later "handed to the courier" would sound as if the parcel was still on its way) and when there was
+  nothing to ship (downloads, services, store pickup). On hold, canceled, refunded as they are; a canceled
+  order goes without its tracking. Handed over = the platform has a shipment, or the order has tracking and
+  the store says that means the same. "Complete" is never called delivered.
 - **Products**: the lines a customer sees, with the ids of the catalog - the configurable product, not the
   variant; the grouped product for its parts - the same code that reports purchases.
 - **Tracking in order fields**: an ERP writes what it likes. Trim padding; `-`, `0`, `N/A` and

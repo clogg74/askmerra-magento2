@@ -15,6 +15,11 @@ use Magento\Sales\Model\ResourceModel\Order as OrderResource;
  */
 class Shipments
 {
+    /** What the courier has of an order: nothing, some of its products, or all of them. */
+    public const HANDED_OVER_NONE = 'none';
+    public const HANDED_OVER_PARTLY = 'partly';
+    public const HANDED_OVER_ALL = 'all';
+
     /** AskMerra keeps as many per order. */
     private const MAX_PER_ORDER = 5;
 
@@ -29,7 +34,8 @@ class Shipments
 
     /**
      * @param array<int, array> $orders by order id (Orders\OrderFinder)
-     * @return array<int, array{handed_over: bool, shipments: CustomerOrderShipmentInterface[]}> by order id
+     * @return array<int, array{handed_over: string, shipments: CustomerOrderShipmentInterface[]}> by order id;
+     *         handed_over is one of HANDED_OVER_*
      */
     public function get(array $orders, int $storeId): array
     {
@@ -37,6 +43,7 @@ class Shipments
         $trackedIsShipped = $this->config->isTrackedOrderShipped($storeId);
         $links = $this->config->getTrackingLinks($storeId);
         $rows = $this->loadRows(array_keys($orders), !$inFields);
+        $waiting = $this->findWithProductsWaiting(array_keys($rows));
         $result = [];
 
         foreach ($orders as $orderId => $order) {
@@ -51,12 +58,48 @@ class Shipments
             }
 
             $result[$orderId] = [
-                'handed_over' => isset($rows[$orderId]) || ($trackedIsShipped && $shipments),
+                'handed_over' => match (true) {
+                    $trackedIsShipped && $shipments !== [] => self::HANDED_OVER_ALL,
+                    !isset($rows[$orderId]) => self::HANDED_OVER_NONE,
+                    isset($waiting[$orderId]) => self::HANDED_OVER_PARTLY,
+                    default => self::HANDED_OVER_ALL,
+                },
                 'shipments' => $shipments,
             ];
         }
 
         return $result;
+    }
+
+    /**
+     * Which of these orders still have products that need a shipment, counted like Magento's
+     * Order\Item::getSimpleQtyToShip(). Bundles are left out: their parts can be shipped one by one,
+     * and the bundle's own line does not tell how many of them were.
+     *
+     * @param int[] $orderIds
+     * @return array<int, true> by order id
+     */
+    private function findWithProductsWaiting(array $orderIds): array
+    {
+        if (!$orderIds) {
+            return [];
+        }
+
+        $connection = $this->orderResource->getConnection();
+        $select = $connection->select()
+            ->distinct()
+            ->from($this->orderResource->getTable('sales_order_item'), ['order_id'])
+            ->where('order_id IN (?)', $orderIds, \Zend_Db::INT_TYPE)
+            ->where('parent_item_id IS NULL')
+            ->where('product_type <> ?', 'bundle')
+            ->where('COALESCE(is_virtual, 0) = 0')
+            ->where('COALESCE(locked_do_ship, 0) = 0')
+            ->where(
+                'COALESCE(qty_ordered, 0) - COALESCE(qty_shipped, 0)'
+                . ' - COALESCE(qty_refunded, 0) - COALESCE(qty_canceled, 0) > 0'
+            );
+
+        return array_fill_keys(array_map('intval', $connection->fetchCol($select)), true);
     }
 
     /**

@@ -35,8 +35,30 @@ class ShipmentsTest extends TestCase
             ['My PARCEL Service', 'A/1', 'https://parcel.example.com/?no=A%2F1'],
             ['Somebody', 'S1', null],
         ], $this->toArray($result[1]['shipments']));
-        self::assertSame([true, true, false], array_column($result, 'handed_over'));
+        self::assertSame(['all', 'all', 'none'], array_column($result, 'handed_over'));
         self::assertSame([[], []], [$result[2]['shipments'], $result[3]['shipments']]);
+    }
+
+    /** Some products have a shipment, others still wait for one. */
+    public function testPartlyHandedOver(): void
+    {
+        $orders = [1 => ['fields' => ['tracking_number' => 'PX1']], 2 => ['fields' => []], 3 => ['fields' => []]];
+        $rows = [['order_id' => '1'], ['order_id' => '2']];
+
+        foreach ([Config::TRACKING_SHIPMENTS, Config::TRACKING_FIELDS] as $source) {
+            $result = $this->shipments(['tracking_source' => $source], $rows, ['1'])->get($orders, 1);
+
+            self::assertSame(['partly', 'all', 'none'], array_column($result, 'handed_over'), $source);
+        }
+
+        // The ERP knows better than Magento's shipments: the store says its number means handed over.
+        $result = $this->shipments(
+            ['tracking_source' => Config::TRACKING_FIELDS, 'tracked_is_shipped' => true],
+            $rows,
+            ['1']
+        )->get($orders, 1);
+
+        self::assertSame(['all', 'all', 'none'], array_column($result, 'handed_over'));
     }
 
     public function testOnlyAsManyAsAskMerraKeeps(): void
@@ -89,7 +111,9 @@ class ShipmentsTest extends TestCase
         ];
         $shipped = [['order_id' => '3']];
 
-        foreach ([[false, [false, false, true]], [true, [true, false, true]]] as [$trackedIsShipped, $expected]) {
+        $results = [[false, ['none', 'none', 'all']], [true, ['all', 'none', 'all']]];
+
+        foreach ($results as [$trackedIsShipped, $expected]) {
             $result = $this->shipments([
                 'tracking_source' => Config::TRACKING_FIELDS,
                 'tracked_is_shipped' => $trackedIsShipped,
@@ -108,8 +132,11 @@ class ShipmentsTest extends TestCase
         );
     }
 
-    /** @param array $rows what the database has about the orders' shipments */
-    private function shipments(array $settings, array $rows = []): Shipments
+    /**
+     * @param array $rows what the database has about the orders' shipments
+     * @param string[] $waiting ids of the orders with products that still need a shipment
+     */
+    private function shipments(array $settings, array $rows = [], array $waiting = []): Shipments
     {
         $config = $this->createStub(Config::class);
         $config->method('isTrackingInOrderFields')
@@ -126,6 +153,7 @@ class ShipmentsTest extends TestCase
         $connection = $this->createStub(AdapterInterface::class);
         $connection->method('select')->willReturn($select);
         $connection->method('fetchAll')->willReturn($rows);
+        $connection->method('fetchCol')->willReturn($waiting);
         $orderResource = $this->createStub(OrderResource::class);
         $orderResource->method('getConnection')->willReturn($connection);
 
