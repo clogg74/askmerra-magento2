@@ -1,6 +1,6 @@
 {
     "name": "askmerra/magento2-connector",
-    "description": "AskMerra AI shopping assistant for Magento 2: catalog sync through the Push API or a product feed, the storefront widget, native add to cart and sales attribution.",
+    "description": "AskMerra AI shopping assistant for Magento 2: catalog sync through the Push API or a product feed, the storefront widget, native add to cart, orders in the chat and sales attribution.",
     "type": "magento2-module",
     "license": "proprietary",
     "keywords": [
@@ -18,8 +18,10 @@
         "ext-curl": "*",
         "ext-json": "*",
         "ext-mbstring": "*",
+        "ext-sodium": "*",
         "ext-xmlwriter": "*",
         "magento/framework": ">=103.0.4",
+        "magento/module-authorization": "*",
         "magento/module-backend": "*",
         "magento/module-catalog": "*",
         "magento/module-catalog-inventory": "*",
@@ -28,14 +30,16 @@
         "magento/module-config": "*",
         "magento/module-cookie": "*",
         "magento/module-csp": "*",
+        "magento/module-customer": "*",
         "magento/module-eav": "*",
         "magento/module-indexer": "*",
         "magento/module-sales": "*",
         "magento/module-store": "*",
-        "magento/module-ui": "*"
+        "magento/module-ui": "*",
+        "magento/module-webapi": "*"
     },
     "suggest": {
-        "magento/module-graph-ql": "Headless storefronts (PWA Studio, ScandiPWA, Hyvä React) read the widget settings over GraphQL",
+        "magento/module-graph-ql": "Headless storefronts (PWA Studio, ScandiPWA, Hyvä React) read the widget settings and who is signed in over GraphQL",
         "magento/module-configurable-product": "Variant options (size, colour...) of configurable products are sent as attributes"
     },
     "autoload": {
@@ -44,6 +48,9 @@
         ],
         "psr-4": {
             "AskMerra\\Connector\\": ""
-        }
+        },
+        "exclude-from-classmap": [
+            "/Test/"
+        ]
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AskMerra\Connector\Block;
 
+use AskMerra\Connector\Model\Catalog\OrderedProducts;
 use AskMerra\Connector\Model\Config;
 use Magento\Catalog\Model\ResourceModel\Product as ProductResource;
 use Magento\Checkout\Model\Session as CheckoutSession;
@@ -22,6 +23,7 @@ class Purchase extends Template
         Context $context,
         private readonly Config $config,
         private readonly CheckoutSession $checkoutSession,
+        private readonly OrderedProducts $orderedProducts,
         private readonly ProductResource $productResource,
         array $data = []
     ) {
@@ -43,25 +45,25 @@ class Purchase extends Template
         }
 
         $visibleItems = $order->getAllVisibleItems();
-        $useSku = $this->config->getProductIdentifier($storeId) === Config::IDENTIFIER_SKU;
-        $skus = $useSku ? $this->getSkus($visibleItems) : [];
+        $products = $this->orderedProducts->identify(array_map(static fn (Order\Item $item) => [
+            'product_id' => (int) $item->getProductId(),
+            'sku' => (string) $item->getSku(),
+            'super_product_config' => $item->getProductOptionByCode('super_product_config'),
+        ], $visibleItems), $storeId);
         $items = [];
 
-        foreach ($visibleItems as $item) {
-            $productId = $this->getAskMerraProductId($item);
+        foreach ($visibleItems as $key => $item) {
+            $productId = $products[$key]['product_id'];
             $qty = (float) $item->getQtyOrdered();
 
             if ($qty <= 0) {
                 continue;
             }
 
-            // A configurable's order line carries the chosen variant's SKU; AskMerra knows the
-            // configurable itself.
-            $id = $useSku ? ($skus[$productId] ?? (string) $item->getSku()) : (string) $productId;
             $paid = (float) $item->getRowTotalInclTax() - (float) $item->getDiscountAmount();
 
             $items[] = [
-                'item_id' => $id,
+                'item_id' => $products[$key]['external_id'],
                 // A grouped product's part goes by the grouped product's name, like its id.
                 'item_name' => $productId === (int) $item->getProductId() ? (string) $item->getName() : $this->getName($productId, $storeId, (string) $item->getName()),
                 'price' => round(max(0.0, $paid) / $qty, 2),
@@ -88,39 +90,10 @@ class Purchase extends Template
         );
     }
 
-    /**
-     * The product AskMerra knows for an order line: the line's product (a configurable's line carries
-     * the configurable), or the grouped product a product was bought from - its products are sold
-     * through it and are usually not sent on their own.
-     */
-    private function getAskMerraProductId(Order\Item $item): int
-    {
-        $grouped = $item->getProductOptionByCode('super_product_config');
-
-        if (is_array($grouped) && ($grouped['product_type'] ?? null) === 'grouped' && (int) ($grouped['product_id'] ?? 0) > 0) {
-            return (int) $grouped['product_id'];
-        }
-
-        return (int) $item->getProductId();
-    }
-
     private function getName(int $productId, int $storeId, string $fallback): string
     {
         $name = $this->productResource->getAttributeRawValue($productId, 'name', $storeId);
 
         return is_string($name) && $name !== '' ? $name : $fallback;
-    }
-
-    /** @return array<int, string> product id => SKU of the product itself (not the chosen variant) */
-    private function getSkus(array $items): array
-    {
-        $ids = array_values(array_unique(array_map(fn ($item) => $this->getAskMerraProductId($item), $items)));
-        $skus = [];
-
-        foreach ($ids ? $this->productResource->getProductsSku($ids) : [] as $row) {
-            $skus[(int) $row['entity_id']] = (string) $row['sku'];
-        }
-
-        return $skus;
     }
 }
