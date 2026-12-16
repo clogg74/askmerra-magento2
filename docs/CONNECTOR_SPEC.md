@@ -4,7 +4,7 @@ What a store-platform connector for AskMerra does, as built and tested in this M
 written to be ported: section 9 maps every part to WooCommerce. Behaviour should stay the same on
 every platform, so merchants, support and AskMerra see one product.
 
-Status of the AskMerra contract: October 2026 (Push API v1, widget v1).
+Status of the AskMerra contract: December 2026 (Push API v1, widget v1, orders in the chat).
 
 ## 1. Responsibilities
 
@@ -12,6 +12,7 @@ Status of the AskMerra contract: October 2026 (Push API v1, widget v1).
 | --- | --- |
 | Catalog | Keeps each storefront's catalog in AskMerra, by **Push API** or a **product feed**, sending only products whose content changed |
 | Storefront | Loads the chat widget, tells it the product being viewed, handles **add to cart** with the platform's cart, reports **orders** for attribution, passes **analytics consent** |
+| Orders in the chat | Tells the widget who is signed in, with a token only the store can read, and answers AskMerra with that customer's own orders. Off by default |
 | Admin | Settings, connection check, sync status with errors and actions, product preview, product-level exclusion, bulk "send now", CLI, warnings |
 
 A **storefront** is one language + one currency of the store (Magento: store view; WooCommerce: the
@@ -83,7 +84,7 @@ Lengths are counted like JavaScript (UTF-16 code units): an emoji counts 2. Cut 
 ```
 
 - `AskMerraSettings` is read once, when the script starts: `siteKey, locale, open, position,
-  productId, apiUrl, onReady, consent, dataLayer`. Data attributes win over settings.
+  productId, apiUrl, onReady, consent, dataLayer, orderAccess` (2.5). Data attributes win over settings.
 - `window.AskMerra` exists as soon as the script ran; calls before the chat is ready are queued:
   `open, close, toggle, sendMessage, setLocale, identify({email, name}), trackPurchase(order),
   setConsent({analytics}), forget(), on(event, handler)`.
@@ -95,6 +96,104 @@ Lengths are counted like JavaScript (UTF-16 code units): an emoji counts 2. Cut 
 - Purchases are sent only with analytics consent: `setConsent()` wins, then Google Consent Mode
   (`analytics_storage`) in the dataLayer, then Tag Manager's consent state; no signal = not sent.
 - The shop's allowed domains must include the storefront's domain.
+
+### 2.5 Orders in the chat
+
+A customer who is signed in to the store asks the chat about their own orders. The store decides whose
+orders are shown; AskMerra never learns who the customer is.
+
+```
+ shopper types         widget --- who is signed in? ------------> store (its own session or sign-in)
+                              <-- {signed_in, token, ...} -------
+ shopper sends         widget --- message + token --------------> AskMerra
+ about an order?                       AskMerra --- {token, number?} ---> store's order endpoint
+                                                <-- that customer's orders --
+```
+
+**1. The widget setting** `AskMerraSettings.orderAccess`, on every page while the feature is on. It is the
+same for everybody: the page may come from a full page cache, so nothing about the customer goes into
+it.
+
+| Storefront | Setting |
+| --- | --- |
+| Server-rendered | `{platform: 'magento2', url: '/askmerra/orders/access'}` - a path on the page's own host |
+| ScandiPWA | `{platform: 'magento2', graphql: true}` - the widget asks GraphQL `askMerraOrderAccess` with the PWA's sign-in |
+| Other headless | `{platform: 'magento2', get: async () => ({...})}` - the storefront's own function |
+
+**2. Who is signed in.** `POST` to the url, with the browser's session and `X-Requested-With:
+XMLHttpRequest`. A request without that header is refused (403): it stands in for a form key, which a
+cached page may not have, and a page of another site can't send it. Never cached (`Cache-Control:
+no-store`). The widget asks when the shopper writes, not on every page.
+
+```json
+{"signed_in": true, "token": "v1....", "expires_in": 900, "customer": "5b0c9a..."}
+{"signed_in": false}
+```
+
+- `token`: 20-1,500 characters of `A-Z a-z 0-9 . _ ~ + / = -`; `expires_in`: seconds.
+- `customer`: a stable reference of the customer on this website, by which the widget notices that
+  somebody else signed in. It stays in the browser. A keyed hash, never the id.
+- Feature off: HTTP 404, GraphQL `null`.
+- A failure is an error (HTTP 500, a GraphQL error), never "not signed in".
+- A shopper the platform only remembers (persistent cart) is not signed in.
+
+**3. The token** is the whole access control of the order endpoint, so only the store may be able to
+create or read it:
+
+- Authenticated encryption (XChaCha20-Poly1305), so that neither the browser nor AskMerra can read the
+  customer id, and any change is noticed. Not the platform's general-purpose encryption when that still
+  accepts old, unauthenticated formats.
+- The key comes from the platform's secret key by HKDF, with an info string for this purpose alone;
+  the customer reference uses another one. After a change of the secret key: issue with the new one,
+  still accept the old one.
+- Contents: customer id, storefront id, expiry; always of the same length. 15 minutes by default, 5-60.
+- Anything malformed, changed or expired is just "not valid": no exception, no warning, no detail.
+
+**4. The order endpoint.** AskMerra calls `POST https://<the page's host><path>` (Magento:
+`/rest/V1/askmerra/orders`; the path is fixed per platform on AskMerra's side) with
+`User-Agent: AskMerra-Orders/1.0 (+https://askmerra.com)`, follows no redirect, waits 6 seconds and reads
+at most 256 KB. No other authentication.
+
+```json
+{"token": "v1....", "number": "000123456"}
+```
+
+`number` is optional: without it the recent orders, newest first; with it that one order.
+
+```json
+{
+  "buy_again": true,
+  "orders": [{
+    "number": "000123456",
+    "placed_on": "2026-12-12",
+    "status": "shipped",
+    "status_label": "With the courier",
+    "estimated_delivery": "Wednesday, 16 Dec",
+    "shipments": [{"courier": "Parcel Express", "tracking_number": "PX900001", "tracking_url": "https://..."}],
+    "items": [{"external_id": "33", "name": "Fusion Backpack", "quantity": 2}],
+    "more_items": 0
+  }]
+}
+```
+
+| Field | Rules |
+| --- | --- |
+| `orders` | At most 10 |
+| `number` | <= 64 characters |
+| `placed_on` | `YYYY-MM-DD` in the storefront's time zone |
+| `status` | `pending`, `processing`, `shipped` (handed to the courier), `delivered`, `completed`, `on_hold`, `canceled`, `refunded`, `unknown` |
+| `status_label` | <= 80. Only when the store shows its own status names |
+| `estimated_delivery` | <= 60, a date or a short text |
+| `shipments` | At most 5: `courier` <= 60, `tracking_number` <= 64 (never cut: leave a longer one out), `tracking_url` <= 2,048, http(s), without user and password |
+| `items` | At most 20: `external_id` as in the catalog, `name` <= 200, `quantity` > 0 |
+| `more_items` | Products of the order left out of `items` |
+| `buy_again` | The widget offers "Buy again" for products the shop still sells |
+
+Optional fields are left out or null. `401`: the token is not valid (any more), or its customer no longer
+exists. `404`: the feature is off for the token's storefront. Anything else counts as "not available right
+now".
+
+**Never in the answer**: names, addresses, phone numbers, e-mails, payment details, amounts, pickup codes.
 
 ## 3. Settings
 
@@ -123,6 +222,15 @@ Lengths are counted like JavaScript (UTF-16 code units): an emoji counts 2. Cut 
 | Feed format | storefront | JSON | JSON or Google Shopping XML |
 | Feed regeneration | global | Hourly | 1, 3, 6, 8, 12, 24 h; written only when changed |
 | Widget: show, position, open on load, show on checkout (No), product context, add to cart, after add (stay / go to cart), report orders, consent mode | storefront | | |
+| Orders in the chat: enabled | storefront | No | With a privacy note above it: what is read, how long it is kept, what to do first. The settings below depend on it |
+| Orders: how many recent ones | storefront | 5 | 1-10 |
+| Orders: not older than | storefront | 12 months | 3, 6, 12, 24 months, no limit |
+| Orders: include products, "Buy again" | storefront | Yes, Yes | Without products there is no "Buy again" |
+| Orders: status text | storefront | AskMerra's wording | Or the store's own status names |
+| Orders: statuses that mean "delivered" | storefront | none | Multi-select of the order statuses |
+| Orders: where tracking is kept | storefront | The platform's shipments | Or fields of the order an ERP fills: number, courier, link, status text, estimated delivery; and whether a number means "handed to the courier" (No) |
+| Orders: tracking pages of the couriers | storefront | none | Rows: courier code or part of its name, link with `{number}` |
+| Orders: access time | storefront | 15 minutes | 5-60 |
 | API URL, widget URL, timeout (30 s), debug log | mostly global | | Test environments and support |
 
 Saving connection or catalog settings queues a rebuild of the affected storefronts.
@@ -285,6 +393,34 @@ them in AskMerra for good. A feed source must also be deleted in the AskMerra da
 - **Headless**: expose the widget settings through the platform API (Magento: GraphQL
   `askMerraWidgetConfig`); the storefront loads the script and wires add to cart and orders itself.
 
+### 6.1 Orders in the chat
+
+The contract is in 2.5. What the store does with it:
+
+- **Which orders**: those of the token's customer, from the storefronts of the same website, with a status
+  customers see under their orders, within the period, newest first. Read only the columns needed, and the
+  products and tracks of all orders at once.
+- **One order by its number**: without `#` and spaces; the exact number first, then the one that only has
+  more zeros in front, then the newest one that ends with it (at least 4 digits). It may be older than the
+  recent ones, but has to pass the same rules. "Does not exist", "somebody else's" and "outside the period"
+  get the same answer: an empty list.
+- **Status**: a status chosen as "delivered" -> `delivered`, whatever else is true. Otherwise: new and
+  awaiting payment -> `pending`; being processed -> `processing`, or `shipped` when it was handed over;
+  complete -> `shipped`, or `completed` when there was nothing to ship (downloads, services, store pickup);
+  on hold, canceled, refunded as they are. Handed over = the platform has a shipment, or the order has
+  tracking and the store says that means the same. "Complete" is never called delivered.
+- **Products**: the lines a customer sees, with the ids of the catalog - the configurable product, not the
+  variant; the grouped product for its parts - the same code that reports purchases.
+- **Tracking in order fields**: an ERP writes what it likes. Trim padding; `-`, `0`, `N/A` and
+  `00.00.0000` are nothing; repair invalid UTF-8 and `&amp;` in links; drop links that are not http(s).
+  An estimated delivery only while the order is on its way and at most 30 days old (the texts often have no
+  year); no placeholder dates (1753, 1900, 1970) and none before the order.
+- **Which fields can be chosen**: text and date columns only, and none whose name points to personal,
+  sensitive or internal data. The same rule runs again when an order is read: a value forced into the
+  settings exposes nothing, and a column that no longer exists is ignored.
+- **Logs**: what failed and where, never the message of the failure (a database error quotes the query),
+  a token, customer id, order number or tracking number.
+
 ## 7. Performance targets
 
 - 50,000 products: first push sync in minutes (about 250 calls at 200 per call, within 120 per
@@ -343,6 +479,7 @@ whether AskMerra has the latest version, with "send this product now".
 | Widget | `wp_enqueue_script('askmerra-widget', $url, [], null, ['strategy' => 'async', 'in_footer' => true])`, data attributes through `wp_script_attributes` / `script_loader_tag`; settings with `wp_add_inline_script(..., 'before')`; product context `is_product()`; hidden on `is_checkout()` unless enabled |
 | Add to cart | Classic: `POST ?wc-ajax=add_to_cart` (`product_id`, `quantity`) then `jQuery(document.body).trigger('added_to_cart', [fragments, cart_hash])` / `wc_fragment_refresh`. Cart & Checkout blocks: Store API `POST /wp-json/wc/store/v1/cart/add-item` with the `Nonce` header, then `wc-blocks_added_to_cart`. Variable and grouped products, required add-ons: open the product page |
 | Orders | `woocommerce_thankyou` (once per order: order meta flag); `item_id` = parent product id (`get_product_id()`), or the parent's SKU in SKU mode. HPOS compatible (`FeaturesUtil::declare_compatibility('custom_order_tables', ...)`) |
+| Orders in the chat | Who is signed in: `wc_ajax_askmerra_order_access` (`/?wc-ajax=...`) with `nocache_headers()` and the `X-Requested-With` rule - not a REST route, which treats a cookie without a nonce as signed out, and a cached page has no valid nonce. Order endpoint: `register_rest_route('askmerra/v1', '/orders')` with `permission_callback => '__return_true'`; its path (`/wp-json/askmerra/v1/orders`) has to be added on AskMerra's side. Key: HKDF of `wp_salt('auth')`. Orders: `wc_get_orders(['customer_id' => ...])` (HPOS) in the statuses of `wc_get_order_statuses()`, without drafts. Statuses: `pending`; `on-hold` -> `on_hold`; `processing`; `completed` -> `shipped` or `completed`; `cancelled`, `failed` -> `canceled`; `refunded`; own statuses through "delivered". Tracking: the shipment tracking extensions' order meta (`_wc_shipment_tracking_items`) or meta keys an ERP fills, with the same deny rule (billing, shipping address, customer...) |
 | Consent | WP Consent API: `wp_has_consent('statistics')`, `wp_listen_for_consent_change` (CookieYes, Complianz, Cookiebot...) as the "platform cookie notice" mode |
 | Status page | WooCommerce > AskMerra (or WooCommerce > Status tab) with the same contents and actions; Site Health test for cron and keys |
 | CLI | WP-CLI `wp askmerra test|status|sync|feed generate|payload|remove` with the same options |
@@ -353,7 +490,8 @@ whether AskMerra has the latest version, with "send this product now".
 - Ratings and review counts as attributes (`rating`, `review_count`) - AskMerra can answer "best rated".
 - Popularity / best-seller rank and "new" flag as attributes, refreshed daily (volatile: keep them out
   of the content hash if AskMerra adds non-enriching fields).
-- Identify logged-in customers (`AskMerra.identify`) when the shop enables it and consent allows.
+- Identify logged-in customers (`AskMerra.identify`) when the shop enables it and consent allows: only so
+  that the team sees who is writing. Questions about a customer's own orders don't need it (2.5).
 - Product tags; size charts; per-attribute renaming ("send *Tip ten* as *Skin type*").
 - Customer-group / B2B prices; per-source stock in multi-warehouse setups.
 - E-mail digest of sync problems to the store admin.
@@ -374,6 +512,8 @@ whether AskMerra has the latest version, with "send this product now".
    opened when the page registers no `add_to_cart` handler).
 7. **Which fields trigger re-enrichment**, and a field for volatile data (rank, rating) that does not.
 8. **Rate-limit headers** (`X-RateLimit-Remaining`, `X-RateLimit-Reset`) to pace large syncs.
-9. **Signed customer identity** for `identify` (HMAC with the secret key) so it cannot be spoofed.
+9. ~~**Signed customer identity** for `identify`~~ - solved for what needed it (December 2026): a token that
+   only the store can create and read says who is signed in, see 2.5. What `identify` passes on is still the
+   page's word: never show anybody's data because of it.
 10. **A platform marker** (we send `User-Agent: AskMerra-Magento/<version> Magento/<version>`) shown in
     the dashboard, to help support.

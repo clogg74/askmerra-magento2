@@ -21,6 +21,8 @@ AskMerra chat into the `<head>` of every ScandiPWA page; this extension connects
 Settings come from the Magento configuration (Stores > Configuration > AskMerra) through
 `window.AskMerraMagento`; nothing is configured in the theme.
 
+Orders in the chat (module 1.1.0) need nothing from this extension: the chat asks Magento by itself.
+
 Tested with ScandiPWA 6.4; it uses only APIs that ScandiPWA 5 has as well.
 
 ## Install

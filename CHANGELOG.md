@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.1.0 - 2026-12-16
+
+**Orders in the chat**: a customer who is signed in to the store can ask the chat about their own
+orders - where the parcel is, what they ordered, buy it again. Off by default, per store view, under
+Stores > Configuration > AskMerra > Orders in the chat. Read
+[the README](README.md#orders-in-the-chat) before turning it on: there is a checklist, a text for your
+privacy policy and the rule a firewall or Cloudflare needs. The database does not change.
+
+- Works on Luma, Hyvä, Breeze and ScandiPWA without changes to the theme (nothing to rebuild in the
+  PWA); other headless storefronts ask with the GraphQL query `askMerraOrderAccess`, and
+  `askMerraWidgetConfig` tells them whether it is on (`order_access`).
+- Magento decides whose orders are shown: the chat gets an encrypted pass that is valid for some
+  minutes, and only the same Magento can create or read it. `POST /rest/V1/askmerra/orders` answers with
+  order number, date, status, courier, tracking number and link, estimated delivery and products -
+  never names, addresses, phone numbers, e-mails, payment details or amounts.
+- Settings: how many orders and how old, products and "Buy again", AskMerra's wording or the store's
+  own status names, which statuses mean "delivered" (Magento's "Complete" does not), the couriers'
+  tracking pages.
+- Tracking from Magento's shipments, or from the order columns an ERP or another module fills; columns
+  with personal data can't be chosen.
+- The admin texts are translated (Romanian, German, French, Italian, Spanish).
+
 ## 1.0.3 - 2026-10-06
 
 - ScandiPWA: the cart icon and the mini cart show products the AskMerra widget adds by itself

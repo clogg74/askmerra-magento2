@@ -16,6 +16,8 @@ answers shoppers' questions and recommends products from your catalog.
   settings (script URL + site key): Luma, Hyvä and Breeze through the layout, ScandiPWA by adding it
   to the PWA's page; other headless storefronts read the settings over GraphQL.
 - **Add to cart from the chat**, into the real Magento cart, with the mini cart refreshing.
+- **Orders in the chat** (off by default) - a customer who is signed in can ask where their own order
+  is, track the parcel, and buy a product again. See [Orders in the chat](#orders-in-the-chat).
 - **Sales attribution** - orders are reported (with the shopper's analytics consent) so AskMerra can
   show the sales the assistant helped with.
 - **Admin tools** - connection check, sync status page with errors and actions, product payload
@@ -191,6 +193,14 @@ All settings are per store view unless marked *global*.
 | | Add to cart from the chat / After adding to cart | Into the Magento cart; products with options open their page |
 | | Report orders to AskMerra | Order number, total and products - no name, e-mail or address |
 | | Analytics consent | Automatic (Google Consent Mode / Tag Manager), Magento cookie notice, Not needed, Manual. Without Google Consent Mode on the site, Automatic never gets consent and no order is reported: choose another mode |
+| Orders in the chat | Let signed-in customers ask about their orders | No by default. Read [Orders in the chat](#orders-in-the-chat) first; flush the page cache after changing it |
+| | Recent orders the assistant sees / Orders not older than | 1-10 (5) / 3, 6, 12 (default) or 24 months, or no limit. An order number reaches older orders too, within the period |
+| | Include the ordered products / "Buy again" button | With No, product names stay in Magento: the assistant sees where an order is, not what was in it |
+| | Order status in the chat | AskMerra's clear wording, or the store's own status names |
+| | Statuses that mean "delivered" | None by default: see [Statuses](#statuses) |
+| | Where tracking is kept | Magento shipments, or order fields: see [Tracking written by an ERP](#tracking-written-by-an-erp) |
+| | Tracking pages of the couriers | A link with `{number}` per courier, for tracking numbers that come without one |
+| | Access time | 5-60 minutes (15): how long the pass to a customer's orders is valid |
 | Advanced | API URL | Only for an AskMerra test environment |
 | | Request timeout, Debug log | *global*; the debug log writes every request to `var/log/askmerra.log` |
 
@@ -258,6 +268,9 @@ the `<head>` of that page (`Plugin\View\AddWidgetToHead`, before the full page c
 Nothing to change in the theme for the chat to show. The settings the PWA needs are in
 `window.AskMerraMagento`: `singlePageApp: true`, `addToCart`, `afterAdd`, `productIdentifier`.
 
+[Orders in the chat](#orders-in-the-chat) need neither the extension below nor a build: the chat asks
+Magento's GraphQL who is signed in, with the sign-in the PWA keeps in the browser.
+
 The cart and the order success page live in the PWA. The ScandiPWA extension in
 [`scandipwa/`](scandipwa/README.md) (`@askmerra/scandipwa`, shipped in this Composer package) connects
 them - two lines in the theme's `package.json`, then build the theme:
@@ -281,6 +294,7 @@ The storefront loads the widget itself; Magento gives it the settings:
   askMerraWidgetConfig {
     enabled script_url site_key locale position open_on_load api_url
     product_identifier product_context add_to_cart after_add_to_cart track_purchases consent_mode
+    order_access
   }
 }
 ```
@@ -290,7 +304,7 @@ The storefront loads the widget itself; Magento gives it the settings:
 const { data } = await fetch('/graphql', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Store: storeCode },
-    body: JSON.stringify({ query: '{ askMerraWidgetConfig { enabled script_url site_key locale position open_on_load api_url consent_mode } }' }),
+    body: JSON.stringify({ query: '{ askMerraWidgetConfig { enabled script_url site_key locale position open_on_load api_url consent_mode order_access } }' }),
 }).then((response) => response.json());
 const config = data.askMerraWidgetConfig;
 
@@ -298,6 +312,25 @@ if (config.enabled) {
     window.AskMerraSettings = Object.assign({}, window.AskMerraSettings);
     if (config.consent_mode === 'granted') window.AskMerraSettings.consent = { analytics: true };
     // On a product page opened directly: window.AskMerraSettings.productId = product.id (or sku).
+
+    // Orders in the chat: the widget calls this when the shopper writes.
+    if (config.order_access) {
+        window.AskMerraSettings.orderAccess = {
+            platform: 'magento2',
+            get: async () => {
+                const customerToken = getCustomerToken(); // where your storefront keeps it
+                if (!customerToken) return { signed_in: false };
+
+                const { data } = await fetch('/graphql', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Store: storeCode, Authorization: `Bearer ${customerToken}` },
+                    body: JSON.stringify({ query: '{ askMerraOrderAccess { signed_in token expires_in customer } }' }),
+                }).then((response) => response.json());
+
+                return data?.askMerraOrderAccess ?? null;
+            },
+        };
+    }
 
     const script = document.createElement('script');
     script.src = config.script_url;
@@ -322,9 +355,169 @@ window.AskMerra?.trackPurchase({
 });
 ```
 
+AskMerra asks for the orders on the host of the page: a storefront on a host of its own must pass
+`POST /rest/V1/askmerra/orders` on to Magento, as it does with `/graphql`.
+
 `window.AskMerra` exists as soon as the script has run (calls made before the chat is ready are
 queued). In ScandiPWA this belongs in a plugin of the app's root component; the module's layout
 blocks do not render there because ScandiPWA serves its own HTML shell.
+
+## Orders in the chat
+
+A customer who is signed in to the store can ask the chat about their own orders: where the parcel is,
+what they ordered, buy it again. The chat answers and shows a card per order with its number, date,
+status, courier, tracking number, a link to the courier's page and the products.
+
+Off by default. Turn it on per store view under **Stores > Configuration > AskMerra > Orders in the
+chat**, then **flush the page cache** (every page carries the setting; the same when you turn it off).
+Luma, Hyvä, Breeze and ScandiPWA need nothing else - there is nothing to rebuild in the PWA. Other
+headless storefronts: see [below](#other-headless-storefronts-pwa-studio).
+
+### Before you turn it on
+
+1. **Data processing agreement** - the one with AskMerra ([askmerra.com/dpa](https://askmerra.com/dpa))
+   is in place.
+2. **Sensitive products** - if an order can reveal something about a customer's health, sex life or
+   beliefs (medicines, for example), get legal advice first. Turning *Include the ordered products*
+   off keeps the product names in Magento; that helps, but may not be enough.
+3. **Privacy policy** - it mentions the assistant and the questions about orders. There is a
+   [text to start from](#text-for-your-privacy-policy).
+4. **Cookie policy** - it lists what the chat stores in the browser: copy the rows `conversation` and
+   `orders` from [askmerra.com/cookies](https://askmerra.com/cookies).
+5. **Your team** - decide who answers the conversations the assistant passes on.
+6. **Test with two customer accounts** - each sees only its own orders, and after signing out the
+   chat is empty.
+
+### How it works
+
+When a customer writes, the chat asks the store who is signed in and gets a pass that is valid for 15
+minutes. If the question is about orders, AskMerra hands the pass back to the store, at
+`POST /rest/V1/askmerra/orders`, and Magento answers with the orders of that customer.
+
+- The pass is encrypted with a key made from the store's own crypt key: only this Magento can create
+  or read it. Neither the visitor, the AI nor AskMerra can name a customer, and an order number of
+  somebody else gets the same answer as one that does not exist.
+- The answer holds the order number, date, status, courier, tracking number and link, estimated
+  delivery and products. Never names, addresses, phone numbers, e-mails, payment details or amounts.
+- Only orders that the customer also sees under *My Orders*: of the same website, with a status that
+  is visible on the storefront. A shopper the store only remembers by the cart ("Remember Me") is not
+  signed in.
+- Answers about orders are removed from the AskMerra chat history after 24 hours, unless the
+  conversation is passed to your team. The AI provider receives the order details without the
+  tracking number and link, and normally deletes them within 30 days.
+
+### Let AskMerra through your firewall
+
+AskMerra's servers call the store at `https://<the page's host>/rest/V1/askmerra/orders` with the user
+agent `AskMerra-Orders/1.0 (+https://askmerra.com)`, follow no redirect and wait 6 seconds. Behind
+Cloudflare, another bot protection or a firewall that filters `/rest/`, add a rule that lets this path
+through. Without a valid pass the address gives nothing away. To check it:
+
+```bash
+curl -i https://www.example.com/rest/V1/askmerra/orders \
+    -H 'Content-Type: application/json' -H 'User-Agent: AskMerra-Orders/1.0 (+https://askmerra.com)' \
+    -d '{"token": "test"}'
+```
+
+`401` with *"The access token is not valid or has expired."* is right: Magento answered. A `403`, a
+`503` or an HTML page comes from something in front of it.
+
+### Statuses
+
+| Order in Magento | In the chat |
+| --- | --- |
+| New, pending payment, payment review | Order placed |
+| Processing | Being prepared; *Handed to the courier* once it has a Magento shipment (or a tracking number, if [the ERP settings](#tracking-written-by-an-erp) say so) |
+| Complete | Handed to the courier; *Completed* when there was nothing to ship (downloads, services, store pickup) |
+| A status chosen under *Statuses that mean "delivered"* | Delivered |
+| On hold, canceled, closed | On hold, canceled, refunded |
+
+Magento's *Complete* means invoiced and shipped - not that the parcel arrived. If the store records
+deliveries with a status of its own (from the courier or an ERP), choose that status; if it does not,
+leave the list empty and the assistant never says "delivered".
+
+With **The store's own status names** the chat shows the status label of the order's store view
+(Stores > Order Status) instead; the assistant still gets the meaning from the table above.
+
+### Tracking written by an ERP
+
+With **Magento shipments** the couriers and tracking numbers are those of the order's shipments. Many
+ERPs and courier modules write them on the order itself instead, in columns they add to the
+`sales_order` table. Choose **Order fields** and tell the module which column holds what:
+
+| Setting | Choose the column with | Good to know |
+| --- | --- | --- |
+| Tracking number field | the number (AWB) | `-`, `0` and empty padding count as no number |
+| Courier field | the courier's name | Shown as it is, without the padding |
+| Tracking link field | the link to the courier's page | Only `http` and `https` links are used; `&amp;` is repaired. Without a usable link the **Tracking pages of the couriers** apply |
+| Status field | a text for the customer | Optional, with *The store's own status names* |
+| Estimated delivery field | a date or a short text | Optional. Shown while the order is on its way and at most 30 days old, because such texts often have no year |
+| An order with a tracking number has been handed to the courier | | Yes only if the number is written when the courier takes the parcel. Many stores print the label earlier: leave it on No, and the order counts as shipped by its Magento shipment or when it is complete |
+
+The lists offer the text and date columns of `sales_order`. Columns whose name points to personal or
+sensitive data (customer, name, e-mail, phone, address, payment, coupon, note...), Magento's own
+bookkeeping and ids of other systems are left out, and are refused as well when they are written into
+the configuration some other way. If a column you need is missing for that reason, have the ERP write
+the value into a column with another name. Fields can also be set in a deployment:
+
+```bash
+bin/magento config:set --scope=stores --scope-code=default askmerra/orders/tracking_source fields
+bin/magento config:set --scope=stores --scope-code=default askmerra/orders/field_tracking_number erp_parcel_no
+```
+
+### Text for your privacy policy
+
+A text to start from, not legal advice. Choose between the options in brackets and add it where the
+policy describes the chat. The policy must also name the store, its contact and the customer's rights,
+which it should already do.
+
+**English**
+
+> **Questions about your orders in the chat.** If you are signed in to your account, you can ask the
+> assistant in our chat about your orders. When you write in the chat, it checks whether you are
+> signed in. When you ask about your orders, our shop passes it the recent ones, or the one you
+> name: number, date, status, courier, tracking number and link, estimated delivery, products and
+> quantities. Our shop does not pass on your name, address, phone number, email address, payment
+> details or amounts. The legal basis is [performing our contract with you, Art. 6(1)(b) GDPR] [our
+> legitimate interest in answering questions about orders quickly, Art. 6(1)(f) GDPR; you can object
+> at any time, on grounds relating to your situation]. The assistant only informs you: it makes no
+> decisions about you and cannot change your orders.
+>
+> AskMerra runs the chat for us as our processor. To write the answer, its AI model provider in the
+> USA (currently Anthropic) receives these details, except the tracking number and link, under [the
+> EU-U.S. Data Privacy Framework] [the European Commission's standard contractual clauses]; you can
+> ask us for a copy of the safeguards. The provider may not use them to train its models and
+> normally deletes them within 30 days. In the chat history, the assistant's answer is replaced by a
+> short note after 24 hours. If the conversation is passed to our team, the answer is kept as long
+> as the conversation: [30] [90] [365] days, like your own messages. Deleted data disappears from
+> backups within 30 days. The order details shown in the chat stay in your browser until you close
+> the tab, start a new conversation or sign out.
+
+**Romanian**
+
+> **Întrebări despre comenzi în chat.** Dacă v-ați autentificat în contul de client, puteți întreba
+> asistentul din chatul nostru despre comenzile dumneavoastră. Când scrieți în chat, acesta verifică
+> dacă v-ați autentificat. Când întrebați despre comenzi, magazinul nostru îi transmite asistentului
+> comenzile recente sau pe cea indicată de dumneavoastră: numărul, data, starea, curierul, numărul
+> AWB și linkul de urmărire, termenul estimat de livrare, produsele și cantitățile. Magazinul nostru
+> nu transmite numele, adresa, numărul de telefon sau adresa dumneavoastră de e-mail, nici datele de
+> plată ori sumele. Temeiul juridic este [executarea contractului încheiat cu dumneavoastră, art. 6
+> alin. (1) lit. (b) din GDPR] [interesul nostru legitim de a răspunde rapid la întrebările despre
+> comenzi, art. 6 alin. (1) lit. (f) din GDPR; vă puteți opune în orice moment, din motive legate de
+> situația dumneavoastră particulară]. Asistentul doar vă informează: nu ia decizii care vă privesc
+> și nu poate modifica comenzile.
+>
+> AskMerra operează chatul pentru noi, în calitate de persoană împuternicită. Pentru a scrie
+> răspunsul, furnizorul său de modele AI din SUA (în prezent Anthropic) primește aceste detalii, cu
+> excepția numărului AWB și a linkului de urmărire, pe baza [Cadrului de confidențialitate a datelor
+> UE-SUA] [clauzelor contractuale standard ale Comisiei Europene]; ne puteți cere o copie a
+> garanțiilor. Furnizorul nu are voie să folosească aceste detalii pentru antrenarea modelelor sale
+> și le șterge, de regulă, în cel mult 30 de zile. În istoricul conversației, răspunsul asistentului
+> este înlocuit cu o notă scurtă după 24 de ore. În cazul în care conversația este transmisă echipei
+> noastre, răspunsul se păstrează la fel de mult ca întreaga conversație: [30] [90] [365] de zile,
+> la fel ca mesajele dumneavoastră. Datele șterse dispar din copiile de rezervă în cel mult 30 de
+> zile. Detaliile comenzilor afișate în chat rămân în browserul dumneavoastră până când închideți
+> fila, începeți o conversație nouă sau vă deconectați.
 
 ## Troubleshooting
 
@@ -335,7 +528,9 @@ blocks do not render there because ScandiPWA serves its own HTML shell.
 | "AskMerra refuses this store view's key" | The secret key was revoked or the AskMerra shop is suspended; fix the key - the queue resumes by itself |
 | Feed URL returns 404 | The first feed is written once the whole catalog is ready (status page shows how many products are left); `bin/magento askmerra:sync` speeds it up |
 | The chat does not show | Site key set, store domain allowed in AskMerra, browser console; on checkout it is off by default; headless storefronts load it themselves |
-| Details | `var/log/askmerra.log`; turn on **Debug log** to see every request and response |
+| The chat says nothing about a customer's orders | The customer is signed in on the storefront (not only remembered by the cart), the page cache was flushed after turning *Orders in the chat* on, the order is within the period and visible under *My Orders*. If the assistant says it cannot reach the orders, [check the firewall](#let-askmerra-through-your-firewall) |
+| An order has no tracking in the chat | *Where tracking is kept* fits the store, and the chosen column (or the Magento shipment) really holds the number; a number without a link needs a row under *Tracking pages of the couriers* |
+| Details | `var/log/askmerra.log`; turn on **Debug log** to see every request and response. Orders in the chat: failures only, never a customer's data |
 
 ## Uninstall
 
@@ -359,6 +554,12 @@ bin/magento config:set askmerra/advanced/api_url http://127.0.0.1:8765
 # secret keys: any sk_test_..., sk_test_revoked answers 401
 # what it received and a request log: /tmp/askmerra-mock (or $ASKMERRA_MOCK_DIR)
 echo '{"mode":"rate_limit"}' > /tmp/askmerra-mock/mode.json   # normal | rate_limit | server_error | reject_first | too_large_over:N
+```
+
+Unit tests (from the Magento root, with its development packages installed):
+
+```bash
+vendor/bin/phpunit -c dev/tests/unit/phpunit.xml.dist vendor/askmerra/magento2-connector/Test/Unit
 ```
 
 See [docs/CONNECTOR_SPEC.md](docs/CONNECTOR_SPEC.md) for the platform-independent design (the base
