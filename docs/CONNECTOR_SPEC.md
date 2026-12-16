@@ -143,9 +143,10 @@ create or read it:
 - Authenticated encryption (XChaCha20-Poly1305), so that neither the browser nor AskMerra can read the
   customer id, and any change is noticed. Not the platform's general-purpose encryption when that still
   accepts old, unauthenticated formats.
-- The key comes from the platform's secret key by HKDF, with an info string for this purpose alone;
-  the customer reference uses another one. After a change of the secret key: issue with the new one,
-  still accept the old one.
+- The key comes from the platform's secret key by HKDF, with an info string for this purpose alone and
+  the store's base URL in it: a staging copy has the same secret key, and its tokens must open nothing
+  in production. The customer reference uses another info string. After a change of the secret key only
+  the new one counts, also for reading: keys are changed because the old one may have leaked.
 - Contents: customer id, storefront id, expiry; always of the same length. 15 minutes by default, 5-60.
 - Anything malformed, changed or expired is just "not valid": no exception, no warning, no detail.
 

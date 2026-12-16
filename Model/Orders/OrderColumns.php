@@ -7,9 +7,10 @@ namespace AskMerra\Connector\Model\Orders;
 use Magento\Sales\Model\ResourceModel\Order as OrderResource;
 
 /**
- * The columns of sales_order an ERP or another module may have filled with tracking data. Personal,
- * sensitive and internal columns are neither offered in the settings nor read: the same rule runs
- * again when an order is read, so a value forced into the configuration exposes nothing.
+ * The columns of sales_order an ERP or another module may have filled with tracking data. A column
+ * whose name points to personal, sensitive or internal data is neither offered in the settings nor
+ * read: the same rule runs again when an order is read, so forcing it into the configuration doesn't
+ * help. It goes by the name only; what a column really holds is for whoever chooses it to check.
  */
 class OrderColumns
 {
@@ -18,18 +19,20 @@ class OrderColumns
 
     /** Denied anywhere in a column's name; ERP modules also name columns in their own language. */
     private const DENIED_PARTS = [
-        'customer', 'client', 'kunde', 'mail', 'name', 'phone', 'telefon', 'mobile', 'address', 'adres', 'indirizzo',
-        'direccion', 'street', 'strasse', 'postcode', 'birth', 'remote_ip', 'forwarded', 'protect', 'password',
-        'secret', 'token', 'hash', 'signature', 'payment', 'card', 'iban', 'invoice', 'currency', 'quote',
-        'coupon', 'gift', 'voucher', 'note', 'comment', 'message', 'remark', 'bemerk', 'observ', 'pickup',
+        'customer', 'client', 'kunde', 'mail', 'name', 'phone', 'telefo', 'mobil', 'mobiel', 'address', 'adres',
+        'indirizzo', 'direccion', 'street', 'strasse', 'postcode', 'birth', 'remote_ip', 'forwarded', 'protect',
+        'password', 'secret', 'token', 'hash', 'signature', 'payment', 'transaction', 'card', 'iban', 'invoice',
+        'fiscal', 'currency', 'quote', 'coupon', 'gift', 'voucher', 'note', 'comment', 'message', 'remark', 'bemerk',
+        'observ', 'pickup', 'easybox', 'destinat', 'empfaeng', 'ontvang',
     ];
 
     /** Denied as a whole word of a column's name ("pin" is also in "shipping", "nume" in "numero"). */
     private const DENIED_WORDS = [
-        'nume', 'prenume', 'nom', 'prenom', 'nome', 'cognome', 'nombre', 'apellido', 'apellidos', 'contact',
-        'recipient', 'receiver', 'consignee', 'billing', 'ip', 'tel', 'fax', 'zip', 'city', 'region', 'dob', 'cnp',
-        'ssn', 'passport', 'vat', 'taxvat', 'tax', 'bank', 'cc', 'pin', 'otp', 'locker', 'price', 'amount', 'total',
-        'discount',
+        'nume', 'prenume', 'nom', 'prenom', 'nome', 'cognome', 'nombre', 'apellido', 'apellidos', 'naam', 'contact',
+        'recipient', 'receiver', 'consignee', 'billing', 'ip', 'tel', 'gsm', 'handy', 'cell', 'fax', 'zip', 'strada',
+        'straat', 'rue', 'calle', 'city', 'oras', 'localitate', 'judet', 'stadt', 'ville', 'citta', 'ciudad', 'region',
+        'dob', 'cnp', 'cui', 'cif', 'nif', 'dni', 'nip', 'ssn', 'passport', 'vat', 'taxvat', 'tax', 'bank', 'cc', 'pin',
+        'otp', 'locker', 'door', 'interfon', 'price', 'amount', 'total', 'discount',
     ];
 
     /** Not personal, but never tracking data: Magento's own bookkeeping. */
@@ -63,7 +66,7 @@ class OrderColumns
         return $usable;
     }
 
-    /** A text or date column without personal, sensitive or internal data, going by its name. */
+    /** A text or date column whose name doesn't point to personal, sensitive or internal data. */
     public function isAllowed(string $name, string $type): bool
     {
         // "varchar(64)" -> "varchar"

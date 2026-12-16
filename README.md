@@ -370,6 +370,8 @@ status, courier, tracking number, a link to the courier's page and the products.
 
 Off by default. Turn it on per store view under **Stores > Configuration > AskMerra > Orders in the
 chat**, then **flush the page cache** (every page carries the setting; the same when you turn it off).
+Each store view decides about the orders placed in it: where this is off, its orders stay out of the
+chat of the website's other store views too.
 Luma, Hyvä, Breeze and ScandiPWA need nothing else - there is nothing to rebuild in the PWA. Other
 headless storefronts: see [below](#other-headless-storefronts-pwa-studio).
 
@@ -379,7 +381,8 @@ headless storefronts: see [below](#other-headless-storefronts-pwa-studio).
    is in place.
 2. **Sensitive products** - if an order can reveal something about a customer's health, sex life or
    beliefs (medicines, for example), get legal advice first. Turning *Include the ordered products*
-   off keeps the product names in Magento; that helps, but may not be enough.
+   off keeps the product names of that store view's orders in Magento; that helps, but may not be
+   enough.
 3. **Privacy policy** - it mentions the assistant and the questions about orders. There is a
    [text to start from](#text-for-your-privacy-policy).
 4. **Cookie policy** - it lists what the chat stores in the browser: copy the rows `conversation` and
@@ -394,14 +397,15 @@ When a customer writes, the chat asks the store who is signed in and gets a pass
 minutes. If the question is about orders, AskMerra hands the pass back to the store, at
 `POST /rest/V1/askmerra/orders`, and Magento answers with the orders of that customer.
 
-- The pass is encrypted with a key made from the store's own crypt key: only this Magento can create
-  or read it. Neither the visitor, the AI nor AskMerra can name a customer, and an order number of
-  somebody else gets the same answer as one that does not exist.
+- The pass is encrypted with a key made from the store's own crypt key and base URL: only this Magento
+  can create or read it, not a staging copy of it. Neither the visitor, the AI nor AskMerra can name a
+  customer, and an order number of somebody else gets the same answer as one that does not exist.
 - The answer holds the order number, date, status, courier, tracking number and link, estimated
   delivery and products. Never names, addresses, phone numbers, e-mails, payment details or amounts.
-- Only orders that the customer also sees under *My Orders*: of the same website, with a status that
-  is visible on the storefront. A shopper the store only remembers by the cart ("Remember Me") is not
-  signed in.
+- Only orders that the customer also sees under *My Orders*: of the same website, from store views
+  where this is on, with a status that is visible on the storefront. An order edited in the admin,
+  which Magento cancels and goes on with as `000000018-1`, is shown as the new one. A shopper the store
+  only remembers by the cart ("Remember Me") is not signed in.
 - Answers about orders are removed from the AskMerra chat history after 24 hours, unless the
   conversation is passed to your team. The AI provider receives the order details without the
   tracking number and link, and normally deletes them within 30 days.
@@ -458,8 +462,10 @@ ERPs and courier modules write them on the order itself instead, in columns they
 The lists offer the text and date columns of `sales_order`. Columns whose name points to personal or
 sensitive data (customer, name, e-mail, phone, address, payment, coupon, note...), Magento's own
 bookkeeping and ids of other systems are left out, and are refused as well when they are written into
-the configuration some other way. If a column you need is missing for that reason, have the ERP write
-the value into a column with another name. Fields can also be set in a deployment:
+the configuration some other way. That check knows only the names: look at what a column holds before
+you choose it, because customers see it and, except for the tracking number and link, the AI provider
+receives it. If a column you need is missing because of its name, have the ERP write the value into a
+column with another name. Fields can also be set in a deployment:
 
 ```bash
 bin/magento config:set --scope=stores --scope-code=default askmerra/orders/tracking_source fields

@@ -45,7 +45,12 @@ class OrderBuilder
         $deliveredStatuses = $this->config->getDeliveredStatuses($storeId);
         $timezone = new \DateTimeZone($this->timezone->getConfigTimezone(ScopeInterface::SCOPE_STORE, $storeId));
         $shipments = $this->shipments->get($orders, $storeId);
-        $items = $this->config->isOrderProductsShown($storeId) ? $this->items->get(array_keys($orders), $storeId) : [];
+        // Each store view decides about the products of its own orders, wherever the customer asks.
+        $withProducts = array_filter(
+            $orders,
+            fn (array $order) => $this->config->isOrderProductsShown($order['store_id'])
+        );
+        $items = $this->items->get(array_keys($withProducts), $storeId);
         $labels = $this->config->isStoreStatusShown($storeId) ? $this->getLabels($orders) : [];
         $result = [];
 

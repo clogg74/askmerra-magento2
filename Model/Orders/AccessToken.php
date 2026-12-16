@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace AskMerra\Connector\Model\Orders;
 
+use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\DeploymentConfig;
 use Magento\Framework\Encryption\Encryptor;
+use Magento\Store\Model\Store;
 
 /**
  * The pass to one customer's own orders, for a few minutes. Only Magento can create or read it: the
@@ -32,8 +34,10 @@ class AccessToken
     private const TAG_BYTES = SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_ABYTES;
     private const KEY_BYTES = SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES;
 
-    public function __construct(private readonly DeploymentConfig $deploymentConfig)
-    {
+    public function __construct(
+        private readonly DeploymentConfig $deploymentConfig,
+        private readonly ScopeConfigInterface $scopeConfig
+    ) {
     }
 
     /** @throws \RuntimeException when Magento has no crypt key */
@@ -44,7 +48,7 @@ class AccessToken
             pack(self::PAYLOAD_PACK, $customerId, $storeId, time() + $lifetimeInSeconds),
             self::VERSION,
             $nonce,
-            $this->getNewestKey(self::PURPOSE_TOKEN)
+            $this->getKey(self::PURPOSE_TOKEN)
         );
 
         return self::VERSION . '.' . sodium_bin2base64($nonce . $encrypted, SODIUM_BASE64_VARIANT_URLSAFE_NO_PADDING);
@@ -73,22 +77,23 @@ class AccessToken
             return null;
         }
 
-        $nonce = substr($binary, 0, self::NONCE_BYTES);
-        $encrypted = substr($binary, self::NONCE_BYTES);
+        $key = $this->findKey(self::PURPOSE_TOKEN);
+        $payload = $key === null ? false : sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(
+            substr($binary, self::NONCE_BYTES),
+            self::VERSION,
+            substr($binary, 0, self::NONCE_BYTES),
+            $key
+        );
 
-        foreach ($this->getKeys(self::PURPOSE_TOKEN) as $key) {
-            $payload = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt($encrypted, self::VERSION, $nonce, $key);
-
-            if ($payload !== false) {
-                $access = unpack(self::PAYLOAD_UNPACK, $payload);
-
-                return $access['expires_at'] > time()
-                    ? ['customer_id' => $access['customer_id'], 'store_id' => $access['store_id']]
-                    : null;
-            }
+        if ($payload === false) {
+            return null;
         }
 
-        return null;
+        $access = unpack(self::PAYLOAD_UNPACK, $payload);
+
+        return $access['expires_at'] > time()
+            ? ['customer_id' => $access['customer_id'], 'store_id' => $access['store_id']]
+            : null;
     }
 
     /**
@@ -100,31 +105,39 @@ class AccessToken
     public function getCustomerReference(int $customerId, int $websiteId): string
     {
         return substr(
-            hash_hmac('sha256', $websiteId . ':' . $customerId, $this->getNewestKey(self::PURPOSE_REFERENCE)),
+            hash_hmac('sha256', $websiteId . ':' . $customerId, $this->getKey(self::PURPOSE_REFERENCE)),
             0,
             32
         );
     }
 
-    private function getNewestKey(string $purpose): string
+    private function getKey(string $purpose): string
     {
-        return $this->getKeys($purpose)[0] ?? throw new \RuntimeException('Magento has no crypt key.');
+        return $this->findKey($purpose) ?? throw new \RuntimeException('Magento has no crypt key.');
     }
 
     /**
-     * The keys for a purpose, newest first. Magento keeps one crypt key per line and adds a line when
-     * the key is changed: tokens made just before still work.
+     * The key for a purpose in this Magento.
      *
-     * @return string[]
+     * Magento keeps one crypt key per line and adds a line when the key is changed. Only the newest
+     * counts, for reading too: a key is often changed because it leaked, and with the old one anybody
+     * could make a token for any customer. The tokens of the last minutes stop working with it.
+     *
+     * A staging copy usually has the crypt key of production. With the base URL in the key, a token
+     * from there, where customers may all have the same test password, opens nothing in production.
      */
-    private function getKeys(string $purpose): array
+    private function findKey(string $purpose): ?string
     {
         $cryptKeys = (string) $this->deploymentConfig->get(Encryptor::PARAM_CRYPT_KEY);
         $cryptKeys = preg_split('/\s+/', $cryptKeys, -1, PREG_SPLIT_NO_EMPTY) ?: [];
 
-        return array_map(
-            static fn (string $cryptKey) => hash_hkdf('sha256', $cryptKey, self::KEY_BYTES, $purpose),
-            array_reverse($cryptKeys)
-        );
+        if (!$cryptKeys) {
+            return null;
+        }
+
+        // The one of the default scope: the same wherever in this Magento it is asked for.
+        $baseUrl = (string) $this->scopeConfig->getValue(Store::XML_PATH_SECURE_BASE_URL);
+
+        return hash_hkdf('sha256', end($cryptKeys), self::KEY_BYTES, $purpose . ' ' . $baseUrl);
     }
 }

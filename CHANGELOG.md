@@ -19,7 +19,7 @@ privacy policy and the rule a firewall or Cloudflare needs. The database does no
   own status names, which statuses mean "delivered" (Magento's "Complete" does not), the couriers'
   tracking pages.
 - Tracking from Magento's shipments, or from the order columns an ERP or another module fills; columns
-  with personal data can't be chosen.
+  whose name points to personal data are left out.
 - The admin texts are translated (Romanian, German, French, Italian, Spanish).
 
 ## 1.0.3 - 2026-10-06

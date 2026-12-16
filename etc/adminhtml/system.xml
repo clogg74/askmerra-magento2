@@ -267,7 +267,7 @@
                 </field>
                 <field id="field_tracking_number" translate="label comment" type="select" sortOrder="90" showInDefault="1" showInWebsite="1" showInStore="1">
                     <label>Tracking number field</label>
-                    <comment>The lists show the text and date columns of the orders, without the ones that hold personal data.</comment>
+                    <comment>The lists show the text and date columns of the orders, without the ones whose name points to personal data. Check what a column holds before you choose it.</comment>
                     <source_model>AskMerra\Connector\Model\Config\Source\OrderColumn</source_model>
                     <depends>
                         <field id="enabled">1</field>

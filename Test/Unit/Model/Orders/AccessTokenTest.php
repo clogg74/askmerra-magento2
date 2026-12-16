@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AskMerra\Connector\Test\Unit\Model\Orders;
 
 use AskMerra\Connector\Model\Orders\AccessToken;
+use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\DeploymentConfig;
 use PHPUnit\Framework\TestCase;
 
@@ -63,16 +64,27 @@ class AccessTokenTest extends TestCase
         self::assertNull($this->tokens(self::NEW_KEY)->read($this->tokens(self::KEY)->issue(1, 1, 900)));
     }
 
-    public function testTokensSurviveAChangeOfTheCryptKey(): void
+    /** A staging copy has the customers and usually the crypt key of production, not its address. */
+    public function testTokenOfACopyOnAnotherAddressIsRefused(): void
+    {
+        $production = $this->tokens(self::KEY);
+        $staging = $this->tokens(self::KEY, 'https://staging.example.com/');
+
+        self::assertNull($production->read($staging->issue(5, 2, 900)));
+        self::assertNull($staging->read($production->issue(5, 2, 900)));
+        self::assertNotSame($production->getCustomerReference(5, 1), $staging->getCustomerReference(5, 1));
+    }
+
+    /** The old key stays in env.php; if it leaked, it must not open anybody's orders. */
+    public function testAfterAChangeOfTheCryptKeyOnlyTheNewOneCounts(): void
     {
         $old = $this->tokens(self::KEY);
         $rotated = $this->tokens(self::KEY . "\n" . self::NEW_KEY);
-        $access = ['customer_id' => 5, 'store_id' => 2];
 
-        self::assertSame($access, $rotated->read($old->issue(5, 2, 900)));
-        // New ones are made with the new key only.
+        self::assertNull($rotated->read($old->issue(5, 2, 900)));
         self::assertNull($old->read($rotated->issue(5, 2, 900)));
-        self::assertSame($access, $this->tokens(self::NEW_KEY)->read($rotated->issue(5, 2, 900)));
+        self::assertSame(['customer_id' => 5, 'store_id' => 2], $rotated->read($rotated->issue(5, 2, 900)));
+        self::assertNotNull($this->tokens(self::NEW_KEY)->read($rotated->issue(5, 2, 900)));
     }
 
     public function testAnythingElseIsRefusedWithoutAnError(): void
@@ -138,11 +150,13 @@ class AccessTokenTest extends TestCase
         $this->tokens('')->issue(1, 1, 900);
     }
 
-    private function tokens(?string $cryptKey): AccessToken
+    private function tokens(?string $cryptKey, string $baseUrl = 'https://www.example.com/'): AccessToken
     {
         $deploymentConfig = $this->createStub(DeploymentConfig::class);
         $deploymentConfig->method('get')->willReturn($cryptKey);
+        $scopeConfig = $this->createStub(ScopeConfigInterface::class);
+        $scopeConfig->method('getValue')->willReturn($baseUrl);
 
-        return new AccessToken($deploymentConfig);
+        return new AccessToken($deploymentConfig, $scopeConfig);
     }
 }

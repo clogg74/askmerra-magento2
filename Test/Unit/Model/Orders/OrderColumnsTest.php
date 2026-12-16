@@ -29,7 +29,9 @@ class OrderColumnsTest extends TestCase
         'billing_city', 'gift_message', 'gift_cards', 'order_comment', 'customer_notes', 'delivery_note',
         'internal_remark', 'quote_number', 'external_id', 'external_order_id', 'ext_crm_id', 'client_ip', 'vat_number',
         'company', 'cnp', 'iban', 'card_last4', 'payment_reference', 'access_token', 'order_hash', 'pin', 'pickup_code',
-        'locker_code', 'otp', 'nume_client', 'nom', 'telefon', 'adresa_livrare',
+        'locker_code', 'otp', 'nume_client', 'nom', 'telefon', 'adresa_livrare', 'telefoon', 'telefono', 'gsm',
+        'destinatar', 'destinatario', 'strada', 'oras', 'codice_fiscale', 'transaction_id', 'door_code', 'easybox_code',
+        'mobiel', 'naam_ontvanger',
     ];
 
     /** Columns an ERP writes tracking data into. */
@@ -37,7 +39,8 @@ class OrderColumnsTest extends TestCase
         'erp_parcel_no', 'erp_carrier', 'erp_parcel_link', 'erp_state_text', 'erp_eta', 'awb', 'awb_number',
         'tracking_number', 'tracking_url', 'track_link', 'courier', 'courier_code', 'shipping_company',
         'shipping_method', 'shipping_description', 'shipped_at', 'expected_delivery', 'numero_colis',
-        'consignment_no', 'waybill', 'delivery_status_text',
+        'consignment_no', 'waybill', 'delivery_status_text', 'curier', 'cod_awb', 'tracking', 'shipped_via',
+        'estimated_delivery_date', 'data_livrare',
     ];
 
     public function testPersonalSensitiveAndInternalColumnsAreDenied(): void

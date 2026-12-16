@@ -6,13 +6,15 @@ namespace AskMerra\Connector\Model\Orders;
 
 use AskMerra\Connector\Model\Config;
 use Magento\Framework\DB\Select;
+use Magento\Sales\Model\Order;
 use Magento\Sales\Model\Order\Config as OrderConfig;
 use Magento\Sales\Model\ResourceModel\Order as OrderResource;
 use Magento\Store\Model\StoreManagerInterface;
 
 /**
- * The orders of one customer that the chat may speak about: from the store views of the website the
- * customer is on, with a status the storefront shows, within the period of the settings.
+ * The orders of one customer that the chat may speak about: placed in a store view of the website the
+ * customer is on that offers orders in the chat itself, with a status the storefront shows, within the
+ * period of the settings.
  */
 class OrderFinder
 {
@@ -52,7 +54,7 @@ class OrderFinder
         }
 
         $rows = $number === null || $number === ''
-            ? $select->getConnection()->fetchAll($select->limit($this->config->getMaxOrders($storeId)))
+            ? $this->fetchRecent($select, $this->config->getMaxOrders($storeId))
             : $this->fetchByNumber($select, $this->orderNumber->clean($number));
         $orders = [];
 
@@ -79,7 +81,10 @@ class OrderFinder
     {
         $statuses = $this->orderConfig->getVisibleOnFrontStatuses();
         $websiteId = $this->storeManager->getStore($storeId)->getWebsiteId();
-        $storeIds = $this->storeManager->getWebsite($websiteId)->getStoreIds();
+        $storeIds = array_filter(
+            $this->storeManager->getWebsite($websiteId)->getStoreIds(),
+            fn ($id) => $this->config->isOrderAccessEnabled((int) $id)
+        );
 
         if (!$statuses || !$storeIds) {
             return null;
@@ -87,6 +92,7 @@ class OrderFinder
 
         $columns = [
             'entity_id', 'increment_id', 'created_at', 'state', 'status', 'store_id', 'is_virtual', 'shipping_method',
+            'original_increment_id', 'relation_child_id',
         ];
 
         foreach ($fields as $field => $column) {
@@ -109,6 +115,14 @@ class OrderFinder
         return $select;
     }
 
+    /** Without the orders that were edited in the admin: the one each goes on as is there too. */
+    private function fetchRecent(Select $select, int $limit): array
+    {
+        return $select->getConnection()->fetchAll(
+            $select->where('relation_child_id IS NULL OR state <> ?', Order::STATE_CANCELED)->limit($limit)
+        );
+    }
+
     private function fetchByNumber(Select $select, string $number): array
     {
         if ($number === '') {
@@ -116,6 +130,7 @@ class OrderFinder
         }
 
         $connection = $select->getConnection();
+        $anyNumber = clone $select;
         $condition = $connection->quoteInto('increment_id = ?', $number);
 
         // Every number that could match by its end; OrderNumber has the rules.
@@ -126,7 +141,25 @@ class OrderFinder
         $rows = $connection->fetchAll($select->where($condition));
         $found = $this->orderNumber->find($number, array_column($rows, 'increment_id'));
 
-        return $found === null ? [] : [$rows[$found]];
+        if ($found === null) {
+            return [];
+        }
+
+        $order = $rows[$found];
+
+        if ($order['relation_child_id'] === null || $order['state'] !== Order::STATE_CANCELED) {
+            return [$order];
+        }
+
+        // Magento cancels an order that is edited in the admin, and goes on with "000000018-1",
+        // "000000018-2"... The customer asks about the last of them, not about a canceled order.
+        $current = $connection->fetchRow(
+            $anyNumber
+                ->where('original_increment_id = ?', $order['original_increment_id'] ?: $order['increment_id'])
+                ->where('relation_child_id IS NULL')
+        );
+
+        return [$current ?: $order];
     }
 
     /** @return array<string, string> the chosen order columns that exist and may be read */
