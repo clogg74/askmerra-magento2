@@ -100,6 +100,10 @@ class Widget extends Template
             $settings['consent'] = ['analytics' => true];
         }
 
+        if ($this->config->isOrderAccessEnabled($storeId)) {
+            $settings['orderAccess'] = $this->getOrderAccess();
+        }
+
         return $settings;
     }
 
@@ -194,6 +198,22 @@ class Widget extends Template
             Config::CONSENT_MAGENTO => !$this->cookieHelper->isCookieRestrictionModeEnabled(),
             default => false,
         };
+    }
+
+    /**
+     * Where the widget asks who is signed in. Never the answer: this page goes into the full page
+     * cache and is served to everybody.
+     */
+    private function getOrderAccess(): array
+    {
+        if ($this->isSinglePageApp()) {
+            return ['platform' => 'magento2', 'graphql' => true];
+        }
+
+        // Only the path: the widget asks the address the page was opened on.
+        $path = (string) parse_url($this->getUrl('askmerra/orders/access'), PHP_URL_PATH);
+
+        return ['platform' => 'magento2', 'url' => rtrim($path, '/')];
     }
 
     private function getStoreId(): int

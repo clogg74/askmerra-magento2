@@ -6,6 +6,10 @@ type Query {
     askMerraWidgetConfig: AskMerraWidgetConfig
         @resolver(class: "AskMerra\\Connector\\Model\\Resolver\\WidgetConfig")
         @doc(description: "The AskMerra chat widget settings of the current store view.")
+    askMerraOrderAccess: AskMerraOrderAccess
+        @resolver(class: "AskMerra\\Connector\\Model\\Resolver\\OrderAccess")
+        @doc(description: "Who is signed in, for questions about orders in the AskMerra chat. Null when the store view does not offer them. The widget asks by itself with the customer token of the storefront.")
+        @cache(cacheable: false)
 }
 
 type AskMerraWidgetConfig @doc(description: "Load script_url with the attributes data-site-key, data-locale, data-position, data-open and data-api-url, as in the AskMerra snippet.") {
@@ -21,5 +25,13 @@ type AskMerraWidgetConfig @doc(description: "Load script_url with the attributes
     add_to_cart: Boolean @doc(description: "Handle the add_to_cart event of the widget with the cart of the storefront: AskMerra.on with add_to_cart.")
     after_add_to_cart: String @doc(description: "stay or cart: what the storefront does after adding.")
     track_purchases: Boolean @doc(description: "On the order success page, call AskMerra.trackPurchase with transaction_id, value, currency and items.")
+    order_access: Boolean @doc(description: "True: signed-in customers can ask about their orders. Before loading the script, set window.AskMerraSettings.orderAccess with platform magento2 and a get function that returns the askMerraOrderAccess of this schema.")
     consent_mode: String @doc(description: "auto for Google Consent Mode, granted to call AskMerra.setConsent with analytics true at once, magento after the cookie notice is accepted, or manual.")
+}
+
+type AskMerraOrderAccess @doc(description: "The answer for the AskMerra widget. Never store or cache it.") {
+    signed_in: Boolean! @doc(description: "False: nobody is signed in, and the other fields are null.")
+    token: String @doc(description: "Opens the orders of this customer for AskMerra, for a few minutes. Only this Magento can read it.")
+    expires_in: Int @doc(description: "Seconds the token is valid.")
+    customer: String @doc(description: "A stable reference of the customer on this website that does not tell who it is: the widget notices by it that somebody else signed in.")
 }

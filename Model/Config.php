@@ -40,6 +40,15 @@ class Config
     public const AFTER_ADD_STAY = 'stay';
     public const AFTER_ADD_CART = 'cart';
 
+    public const TRACKING_SHIPMENTS = 'shipments';
+    public const TRACKING_FIELDS = 'fields';
+
+    public const STATUS_TEXT_CLEAR = 'askmerra';
+    public const STATUS_TEXT_STORE = 'store';
+
+    /** "Period" without a limit. Not 0: a missing or mistyped value must not mean "everything". */
+    public const PERIOD_ALL = 'all';
+
     public const DEFAULT_API_URL = 'https://api.askmerra.com';
     public const DEFAULT_WIDGET_URL = 'https://cdn.askmerra.com/v1/widget.js';
 
@@ -80,6 +89,27 @@ class Config
     private const PATH_CONSENT = 'askmerra/widget/consent_mode';
     private const PATH_SHOW_ON_CHECKOUT = 'askmerra/widget/show_on_checkout';
     private const PATH_WIDGET_URL = 'askmerra/widget/script_url';
+
+    private const PATH_ORDERS_ENABLED = 'askmerra/orders/enabled';
+    private const PATH_ORDERS_MAX = 'askmerra/orders/max_orders';
+    private const PATH_ORDERS_PERIOD = 'askmerra/orders/period';
+    private const PATH_ORDERS_PRODUCTS = 'askmerra/orders/show_products';
+    private const PATH_ORDERS_BUY_AGAIN = 'askmerra/orders/buy_again';
+    private const PATH_ORDERS_STATUS_TEXT = 'askmerra/orders/status_text';
+    private const PATH_ORDERS_DELIVERED = 'askmerra/orders/delivered_statuses';
+    private const PATH_ORDERS_TRACKING = 'askmerra/orders/tracking_source';
+    private const PATH_ORDERS_TRACKED_IS_SHIPPED = 'askmerra/orders/tracking_means_shipped';
+    private const PATH_ORDERS_LINKS = 'askmerra/orders/tracking_links';
+    private const PATH_ORDERS_TOKEN_LIFETIME = 'askmerra/orders/token_lifetime';
+
+    /** Columns of the order an ERP or another module fills (tracking source "Order fields"). */
+    private const PATHS_ORDERS_FIELDS = [
+        'tracking_number' => 'askmerra/orders/field_tracking_number',
+        'courier' => 'askmerra/orders/field_courier',
+        'tracking_url' => 'askmerra/orders/field_tracking_url',
+        'status' => 'askmerra/orders/field_status',
+        'estimated_delivery' => 'askmerra/orders/field_estimated_delivery',
+    ];
 
     private const PATH_API_URL = 'askmerra/advanced/api_url';
     private const PATH_TIMEOUT = 'askmerra/advanced/timeout';
@@ -303,6 +333,112 @@ class Config
         return $this->flag(self::PATH_SHOW_ON_CHECKOUT, $storeId);
     }
 
+    /** Signed-in customers can ask the chat about their own orders ("Orders in the chat"). */
+    public function isOrderAccessEnabled(?int $storeId = null): bool
+    {
+        return $this->isEnabled($storeId) && $this->flag(self::PATH_ORDERS_ENABLED, $storeId);
+    }
+
+    /** How many recent orders the assistant sees. AskMerra keeps at most 10. */
+    public function getMaxOrders(?int $storeId = null): int
+    {
+        return $this->between($this->value(self::PATH_ORDERS_MAX, $storeId), 1, 10, 5);
+    }
+
+    /** How many months back orders are shown, or null for all of them. */
+    public function getOrderPeriod(?int $storeId = null): ?int
+    {
+        $value = (string) $this->value(self::PATH_ORDERS_PERIOD, $storeId);
+
+        if ($value === self::PERIOD_ALL) {
+            return null;
+        }
+
+        return in_array($value, ['3', '6', '12', '24'], true) ? (int) $value : 12;
+    }
+
+    public function isOrderProductsShown(?int $storeId = null): bool
+    {
+        return $this->flag(self::PATH_ORDERS_PRODUCTS, $storeId);
+    }
+
+    public function isBuyAgainEnabled(?int $storeId = null): bool
+    {
+        return $this->isOrderProductsShown($storeId) && $this->flag(self::PATH_ORDERS_BUY_AGAIN, $storeId);
+    }
+
+    /** The chat shows the store's own status names instead of AskMerra's wording. */
+    public function isStoreStatusShown(?int $storeId = null): bool
+    {
+        return $this->value(self::PATH_ORDERS_STATUS_TEXT, $storeId) === self::STATUS_TEXT_STORE;
+    }
+
+    /** @return string[] order statuses that mean the parcel reached the customer */
+    public function getDeliveredStatuses(?int $storeId = null): array
+    {
+        return $this->csv(self::PATH_ORDERS_DELIVERED, $storeId);
+    }
+
+    /** Tracking is written on the order itself (by an ERP...), not in Magento's shipments. */
+    public function isTrackingInOrderFields(?int $storeId = null): bool
+    {
+        return $this->value(self::PATH_ORDERS_TRACKING, $storeId) === self::TRACKING_FIELDS;
+    }
+
+    /**
+     * The order columns chosen in the settings, as saved: Orders\OrderColumns decides which may be read.
+     *
+     * @return array<string, string> tracking_number, courier, tracking_url, status, estimated_delivery => column
+     */
+    public function getOrderFields(?int $storeId = null): array
+    {
+        if (!$this->isTrackingInOrderFields($storeId)) {
+            return [];
+        }
+
+        $paths = self::PATHS_ORDERS_FIELDS;
+
+        if (!$this->isStoreStatusShown($storeId)) {
+            unset($paths['status']);
+        }
+
+        return array_filter(
+            array_map(fn (string $path) => trim((string) $this->value($path, $storeId)), $paths),
+            static fn (string $column) => $column !== ''
+        );
+    }
+
+    /** An order with a tracking number in its fields has been handed to the courier. */
+    public function isTrackedOrderShipped(?int $storeId = null): bool
+    {
+        return $this->isTrackingInOrderFields($storeId) && $this->flag(self::PATH_ORDERS_TRACKED_IS_SHIPPED, $storeId);
+    }
+
+    /** @return array<int, array{courier: string, url: string}> the couriers' tracking pages, in the order of the settings */
+    public function getTrackingLinks(?int $storeId = null): array
+    {
+        $rows = $this->value(self::PATH_ORDERS_LINKS, $storeId);
+        // Rows saved in the admin are JSON; a deployed config.php can hold them as they are.
+        $rows = is_string($rows) ? json_decode($rows, true) : $rows;
+        $links = [];
+
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $url = is_array($row) && is_string($row['url'] ?? null) ? trim($row['url']) : '';
+
+            if ($url !== '') {
+                $links[] = ['courier' => trim((string) ($row['courier'] ?? '')), 'url' => $url];
+            }
+        }
+
+        return $links;
+    }
+
+    /** Minutes the pass to a customer's orders lasts; the widget gets a new one in time. */
+    public function getOrderTokenLifetime(?int $storeId = null): int
+    {
+        return $this->between($this->value(self::PATH_ORDERS_TOKEN_LIFETIME, $storeId), 5, 60, 15);
+    }
+
     public function getApiUrl(?int $storeId = null): string
     {
         return rtrim((string) $this->value(self::PATH_API_URL, $storeId) ?: self::DEFAULT_API_URL, '/');
@@ -363,6 +499,12 @@ class Config
     private function value(string $path, ?int $storeId): mixed
     {
         return $this->scopeConfig->getValue($path, ScopeInterface::SCOPE_STORE, $storeId);
+    }
+
+    /** A whole number kept within its limits; the default when there is none. */
+    private function between(mixed $value, int $min, int $max, int $default): int
+    {
+        return is_numeric($value) ? max($min, min($max, (int) $value)) : $default;
     }
 
     private function flag(string $path, ?int $storeId): bool

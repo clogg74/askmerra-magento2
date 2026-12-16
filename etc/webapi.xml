@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<routes xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Webapi:etc/webapi.xsd">
+    <!-- AskMerra asks for the orders of the customer who is chatting. Open to anyone: the token in the
+         request, made by this Magento for a signed-in customer, decides everything. -->
+    <route url="/V1/askmerra/orders" method="POST">
+        <service class="AskMerra\Connector\Api\CustomerOrdersInterface" method="getList"/>
+        <resources>
+            <resource ref="anonymous"/>
+        </resources>
+    </route>
+</routes>

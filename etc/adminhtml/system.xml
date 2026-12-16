@@ -200,6 +200,144 @@
                 </field>
             </group>
 
+            <group id="orders" translate="label comment" sortOrder="60" showInDefault="1" showInWebsite="1" showInStore="1">
+                <label>Orders in the chat</label>
+                <comment><![CDATA[A customer who is signed in to the store can ask the chat where an order is, what was in it, or to buy it again. <strong>What is read</strong>: order number, date, status, courier, tracking number and link, estimated delivery and products - never names, addresses, phone numbers, e-mails or amounts. Only for a customer who is signed in and writes in the chat, and only that customer's own orders. <strong>How long it is kept</strong>: answers about orders are removed from the AskMerra chat history after 24 hours, unless the conversation is passed to your team. The AI provider receives the order details without the tracking number and link, and normally deletes them within 30 days. <strong>Before you turn it on</strong>: have the data processing agreement with AskMerra in place and mention the assistant in your privacy policy. If your products can reveal something sensitive (medicines, for example), get legal advice first.]]></comment>
+                <field id="enabled" translate="label comment" type="select" sortOrder="10" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Let signed-in customers ask about their orders</label>
+                    <comment>After turning this on or off, flush the page cache (System > Cache Management): every page carries the setting.</comment>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="max_orders" translate="label comment" type="text" sortOrder="20" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Recent orders the assistant sees</label>
+                    <comment>1 to 10, newest first. A customer who gives an order number can also ask about an older one, within the period below.</comment>
+                    <validate>validate-digits validate-digits-range digits-range-1-10</validate>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+                <field id="period" translate="label" type="select" sortOrder="30" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Orders not older than</label>
+                    <source_model>AskMerra\Connector\Model\Config\Source\OrderPeriod</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+                <field id="show_products" translate="label comment" type="select" sortOrder="40" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Include the ordered products</label>
+                    <comment>The assistant can tell what was ordered, and the chat lists the products of each order. With No, product names are left out: the assistant and the AI provider see the date, status and courier of an order, but not what was in it.</comment>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+                <field id="buy_again" translate="label comment" type="select" sortOrder="50" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>"Buy again" button</label>
+                    <comment>Next to the ordered products that the store still sells.</comment>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                        <field id="show_products">1</field>
+                    </depends>
+                </field>
+                <field id="status_text" translate="label comment" type="select" sortOrder="60" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Order status in the chat</label>
+                    <comment>The store's own names are the status labels of the store view (Stores > Order Status).</comment>
+                    <source_model>AskMerra\Connector\Model\Config\Source\OrderStatusText</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+                <field id="delivered_statuses" translate="label comment" type="multiselect" sortOrder="70" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Statuses that mean "delivered"</label>
+                    <comment>The ones your store gives an order when the parcel has reached the customer. Leave empty if the store does not record deliveries: Magento's "Complete" only means invoiced and shipped, and the assistant then says "handed to the courier", never "delivered".</comment>
+                    <source_model>AskMerra\Connector\Model\Config\Source\OrderStatus</source_model>
+                    <can_be_empty>1</can_be_empty>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+                <field id="tracking_source" translate="label comment" type="select" sortOrder="80" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Where tracking is kept</label>
+                    <comment><![CDATA[<strong>Magento shipments</strong>: the tracking numbers of the order's shipments. <strong>Order fields</strong>: an ERP or another module writes them on the order itself, in columns it added.]]></comment>
+                    <source_model>AskMerra\Connector\Model\Config\Source\TrackingSource</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+                <field id="field_tracking_number" translate="label comment" type="select" sortOrder="90" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Tracking number field</label>
+                    <comment>The lists show the text and date columns of the orders, without the ones that hold personal data.</comment>
+                    <source_model>AskMerra\Connector\Model\Config\Source\OrderColumn</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                        <field id="tracking_source">fields</field>
+                    </depends>
+                </field>
+                <field id="field_courier" translate="label" type="select" sortOrder="100" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Courier field</label>
+                    <source_model>AskMerra\Connector\Model\Config\Source\OrderColumn</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                        <field id="tracking_source">fields</field>
+                    </depends>
+                </field>
+                <field id="field_tracking_url" translate="label comment" type="select" sortOrder="110" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Tracking link field</label>
+                    <comment>Orders without a link use the tracking pages below.</comment>
+                    <source_model>AskMerra\Connector\Model\Config\Source\OrderColumn</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                        <field id="tracking_source">fields</field>
+                    </depends>
+                </field>
+                <field id="field_status" translate="label comment" type="select" sortOrder="120" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Status field</label>
+                    <comment>Optional: a text that replaces the store's status name.</comment>
+                    <source_model>AskMerra\Connector\Model\Config\Source\OrderColumn</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                        <field id="tracking_source">fields</field>
+                        <field id="status_text">store</field>
+                    </depends>
+                </field>
+                <field id="field_estimated_delivery" translate="label comment" type="select" sortOrder="130" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Estimated delivery field</label>
+                    <comment>Optional: a date or a short text. Used while the order is on its way and at most 30 days old.</comment>
+                    <source_model>AskMerra\Connector\Model\Config\Source\OrderColumn</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                        <field id="tracking_source">fields</field>
+                    </depends>
+                </field>
+                <field id="tracking_means_shipped" translate="label comment" type="select" sortOrder="140" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>An order with a tracking number has been handed to the courier</label>
+                    <comment>Choose No if labels are printed before the courier comes. An order then counts as shipped when it has a Magento shipment or is complete.</comment>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                        <field id="tracking_source">fields</field>
+                    </depends>
+                </field>
+                <field id="tracking_links" translate="label comment" sortOrder="150" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Tracking pages of the couriers</label>
+                    <comment><![CDATA[For orders that have a tracking number but no link. Courier: its code or a part of its name, empty for every courier. Link: with <code>{number}</code> in place of the tracking number, e.g. <code>https://www.example.com/track?parcel={number}</code>.]]></comment>
+                    <frontend_model>AskMerra\Connector\Block\Adminhtml\System\Config\TrackingLinks</frontend_model>
+                    <backend_model>Magento\Config\Model\Config\Backend\Serialized\ArraySerialized</backend_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+                <field id="token_lifetime" translate="label comment" type="text" sortOrder="160" showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Access time (minutes)</label>
+                    <comment>5 to 60. How long the pass to a customer's orders is valid; the chat renews it while the customer is signed in.</comment>
+                    <validate>validate-digits validate-digits-range digits-range-5-60</validate>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+            </group>
+
             <group id="advanced" translate="label" sortOrder="90" showInDefault="1" showInWebsite="1" showInStore="1">
                 <label>Advanced</label>
                 <field id="api_url" translate="label comment" type="text" sortOrder="10" showInDefault="1" showInWebsite="1" showInStore="1">

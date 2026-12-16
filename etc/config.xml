@@ -38,6 +38,17 @@
                 <consent_mode>auto</consent_mode>
                 <show_on_checkout>0</show_on_checkout>
             </widget>
+            <orders>
+                <enabled>0</enabled>
+                <max_orders>5</max_orders>
+                <period>12</period>
+                <show_products>1</show_products>
+                <buy_again>1</buy_again>
+                <status_text>askmerra</status_text>
+                <tracking_source>shipments</tracking_source>
+                <tracking_means_shipped>0</tracking_means_shipped>
+                <token_lifetime>15</token_lifetime>
+            </orders>
             <advanced>
                 <api_url>https://api.askmerra.com</api_url>
                 <timeout>30</timeout>

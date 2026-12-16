@@ -48,6 +48,7 @@ class WidgetConfig implements ResolverInterface
             'add_to_cart' => $this->config->isAddToCartEnabled($storeId),
             'after_add_to_cart' => $this->config->getAfterAddToCart($storeId),
             'track_purchases' => $this->config->isPurchaseTrackingEnabled($storeId),
+            'order_access' => $this->config->isOrderAccessEnabled($storeId),
             'consent_mode' => $consent,
         ];
     }
