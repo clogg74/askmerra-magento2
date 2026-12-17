@@ -398,9 +398,12 @@ them in AskMerra for good. A feed source must also be deleted in the AskMerra da
 
 The contract is in 2.5. What the store does with it:
 
-- **Which orders**: those of the token's customer, from the storefronts of the same website, with a status
-  customers see under their orders, within the period, newest first. Read only the columns needed, and the
-  products and tracks of all orders at once.
+- **Which orders**: those of the token's customer, from the storefronts of the same website that offer orders
+  in the chat themselves, with a status customers see under their orders, within the period, newest first.
+  Each storefront also decides whether the products of its own orders are sent. Read only the columns needed,
+  and the products and tracks of all orders at once.
+- **Edited orders**: where the platform replaces an order that is edited by a new one and cancels the old
+  (Magento: `000000018` goes on as `000000018-1`), the old one is left out, and its number finds the new one.
 - **One order by its number**: without `#` and spaces; the exact number first, then the one that only has
   more zeros in front, then the newest one that ends with it (at least 4 digits). It may be older than the
   recent ones, but has to pass the same rules. "Does not exist", "somebody else's" and "outside the period"
