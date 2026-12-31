@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AskMerra\Connector\Model\Orders;
 
+use AskMerra\Connector\Model\Config;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\DeploymentConfig;
 use Magento\Framework\Encryption\Encryptor;
@@ -13,13 +14,20 @@ use Magento\Store\Model\Store;
  * The pass to one customer's own orders, for a few minutes. Only Magento can create or read it: the
  * browser and AskMerra carry it without learning who the customer is.
  *
- * Encrypted and authenticated (XChaCha20-Poly1305) with a key made from Magento's crypt key for this
- * purpose alone. Not with Magento's Encryptor: its decrypt() lets the text it is given choose the
- * cipher, old ones that don't notice tampering included.
+ * Encrypted and authenticated (XChaCha20-Poly1305) with a key made for this purpose alone from
+ * Magento's crypt key and a random secret in the database (PassSecret). Not with Magento's Encryptor:
+ * its decrypt() lets the text it is given choose the cipher, old ones that don't notice tampering
+ * included.
  */
 class AccessToken
 {
     private const VERSION = 'v1';
+
+    /** No pass lives longer, whatever it says: one made with a stolen key can't last for years. */
+    private const MAX_LIFETIME = Config::ORDER_TOKEN_MAX_MINUTES * 60;
+
+    /** Web servers whose clocks are a little apart. */
+    private const CLOCK_LEEWAY = 60;
 
     /** What each key made from the crypt key is for, so one can never stand in for the other. */
     private const PURPOSE_TOKEN = 'askmerra/orders/access-token/v1';
@@ -36,7 +44,8 @@ class AccessToken
 
     public function __construct(
         private readonly DeploymentConfig $deploymentConfig,
-        private readonly ScopeConfigInterface $scopeConfig
+        private readonly ScopeConfigInterface $scopeConfig,
+        private readonly PassSecret $passSecret
     ) {
     }
 
@@ -44,8 +53,9 @@ class AccessToken
     public function issue(int $customerId, int $storeId, int $lifetimeInSeconds): string
     {
         $nonce = random_bytes(self::NONCE_BYTES);
+        $expiresAt = time() + min($lifetimeInSeconds, self::MAX_LIFETIME);
         $encrypted = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt(
-            pack(self::PAYLOAD_PACK, $customerId, $storeId, time() + $lifetimeInSeconds),
+            pack(self::PAYLOAD_PACK, $customerId, $storeId, $expiresAt),
             self::VERSION,
             $nonce,
             $this->getKey(self::PURPOSE_TOKEN)
@@ -90,8 +100,9 @@ class AccessToken
         }
 
         $access = unpack(self::PAYLOAD_UNPACK, $payload);
+        $now = time();
 
-        return $access['expires_at'] > time()
+        return $access['expires_at'] > $now && $access['expires_at'] <= $now + self::MAX_LIFETIME + self::CLOCK_LEEWAY
             ? ['customer_id' => $access['customer_id'], 'store_id' => $access['store_id']]
             : null;
     }
@@ -120,11 +131,14 @@ class AccessToken
      * The key for a purpose in this Magento.
      *
      * Magento keeps one crypt key per line and adds a line when the key is changed. Only the newest
-     * counts, for reading too: a key is often changed because it leaked, and with the old one anybody
-     * could make a token for any customer. The tokens of the last minutes stop working with it.
+     * counts, for reading too: a key is often changed because it leaked. The tokens of the last minutes
+     * stop working with it. The crypt key alone is not enough: app/etc/env.php gets out more often than
+     * the database (backups, flaws that read files), and with it anybody could make a token for any
+     * customer. So the random secret in the database goes into the key too.
      *
-     * A staging copy usually has the crypt key of production. With the base URL in the key, a token
-     * from there, where customers may all have the same test password, opens nothing in production.
+     * A staging copy usually has the crypt key and the database of production. With the base URL in the
+     * key, a token from there, where customers may all have the same test password, opens nothing in
+     * production.
      */
     private function findKey(string $purpose): ?string
     {
@@ -138,6 +152,11 @@ class AccessToken
         // The one of the default scope: the same wherever in this Magento it is asked for.
         $baseUrl = (string) $this->scopeConfig->getValue(Store::XML_PATH_SECURE_BASE_URL);
 
-        return hash_hkdf('sha256', end($cryptKeys), self::KEY_BYTES, $purpose . ' ' . $baseUrl);
+        return hash_hkdf(
+            'sha256',
+            end($cryptKeys) . $this->passSecret->get(),
+            self::KEY_BYTES,
+            $purpose . ' ' . $baseUrl
+        );
     }
 }

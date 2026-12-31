@@ -32,6 +32,19 @@ class OrderColumnsTest extends TestCase
         'locker_code', 'otp', 'nume_client', 'nom', 'telefon', 'adresa_livrare', 'telefoon', 'telefono', 'gsm',
         'destinatar', 'destinatario', 'strada', 'oras', 'codice_fiscale', 'transaction_id', 'door_code', 'easybox_code',
         'mobiel', 'naam_ontvanger',
+        // In more languages, and what else a column may tell about a customer
+        'achternaam', 'efternamn', 'etternavn', 'nazwisko', 'jmeno', 'soyadi', 'sobrenome', 'apelido', 'imie',
+        'kontaktperson', 'contactpersoon', 'whatsapp', 'viber_number', 'sms_number', 'user_id', 'uid', 'login',
+        'endereco', 'domicilio', 'hausnummer', 'apartment', 'appartement', 'house_number', 'bloc', 'scara', 'etaj',
+        'floor', 'interfon_code', 'buzzer', 'intercom', 'concierge', 'delivery_instructions', 'istruzioni_consegna',
+        'lieferhinweis', 'postal_code', 'cod_postal', 'codigo_postal', 'postleitzahl', 'plz', 'cap', 'cep', 'kod_pocztowy',
+        'postnummer', 'lat', 'lng', 'latitude', 'longitude', 'geolocation', 'coordinates', 'geburtsdatum', 'data_nasterii',
+        'data_nascimento', 'fecha_nacimiento', 'gender', 'geschlecht', 'age', 'sex', 'national_id', 'id_number', 'id_card',
+        'pesel', 'cpf', 'cnpj', 'steuernummer', 'partita_iva', 'piva', 'ustid', 'siret', 'kvk', 'bsn', 'health_notes',
+        'allergies', 'prescription', 'reteta', 'photo_url', 'foto_livrare', 'pod_image', 'signature_url', 'awb_pdf',
+        'label_url', 'label_path', 'user_agent', 'session_id', 'device_id', 'fingerprint', 'browser', 'referrer', 'gclid',
+        'fbclid', 'utm_source', 'account_number', 'iban_account', 'last4', 'sepa_mandate', 'swift', 'bic', 'stripe_id',
+        'paypal_payer', 'api_key', 'opmerking', 'mentiuni', 'nota', 'obs', 'courier_contact_name',
     ];
 
     /** Columns an ERP writes tracking data into. */
@@ -41,6 +54,9 @@ class OrderColumnsTest extends TestCase
         'shipping_method', 'shipping_description', 'shipped_at', 'expected_delivery', 'numero_colis',
         'consignment_no', 'waybill', 'delivery_status_text', 'curier', 'cod_awb', 'tracking', 'shipped_via',
         'estimated_delivery_date', 'data_livrare',
+        // A courier's name is no person's.
+        'carrier_name', 'courier_name', 'shipping_carrier_name', 'nume_curier', 'vervoerder_naam',
+        'warehouse', 'sendungsnummer', 'awb_nr', 'postal_tracking', 'routing_code', 'shipping_provider',
     ];
 
     public function testPersonalSensitiveAndInternalColumnsAreDenied(): void

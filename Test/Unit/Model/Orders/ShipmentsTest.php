@@ -7,6 +7,7 @@ namespace AskMerra\Connector\Test\Unit\Model\Orders;
 use AskMerra\Connector\Model\Catalog\TextCleaner;
 use AskMerra\Connector\Model\Config;
 use AskMerra\Connector\Model\Orders\FieldText;
+use AskMerra\Connector\Model\Orders\PersonalData;
 use AskMerra\Connector\Model\Orders\Shipments;
 use Magento\Framework\DB\Adapter\AdapterInterface;
 use Magento\Framework\DB\Select;
@@ -101,6 +102,28 @@ class ShipmentsTest extends TestCase
         ], array_map(fn (array $order) => $this->toArray($order['shipments']), $result));
     }
 
+    /**
+     * A track is typed by hand in the admin: one with the customer's phone, address or an e-mail is
+     * not sent. A courier's name that is also the customer's is.
+     */
+    public function testTracksWithTheCustomersDetailsAreLeftOut(): void
+    {
+        $details = [1 => ['names' => ['fan'], 'places' => ['400001'], 'phones' => ['12345678']]];
+        $result = $this->shipments(['tracking_source' => Config::TRACKING_SHIPMENTS], [
+            ['order_id' => '1', 'courier' => 'Fan Courier', 'courier_code' => 'custom', 'tracking_number' => 'FC1'],
+            ['order_id' => '1', 'courier' => 'DHL', 'courier_code' => 'dhl', 'tracking_number' => '+40 712 345 678'],
+            ['order_id' => '1', 'courier' => 'Call 0712 345 678', 'courier_code' => 'custom', 'tracking_number' => 'S2'],
+            ['order_id' => '1', 'courier' => 'Parcel', 'courier_code' => 'custom', 'tracking_number' => 'ana@example.com'],
+            ['order_id' => '1', 'courier' => 'Parcel', 'courier_code' => 'custom', 'tracking_number' => '400001'],
+        ])->get([1 => ['fields' => []]], 1, $details);
+
+        self::assertSame([
+            ['Fan Courier', 'FC1', null],
+            [null, 'S2', null],
+        ], $this->toArray($result[1]['shipments']));
+        self::assertSame('all', $result[1]['handed_over']);
+    }
+
     /** Many stores print the label, and so have a number, before the courier comes. */
     public function testTrackingNumberMeansHandedOverOnlyWhenTheStoreSaysSo(): void
     {
@@ -157,6 +180,11 @@ class ShipmentsTest extends TestCase
         $orderResource = $this->createStub(OrderResource::class);
         $orderResource->method('getConnection')->willReturn($connection);
 
-        return new Shipments($config, new FieldText(new TextCleaner()), $orderResource);
+        return new Shipments(
+            $config,
+            new FieldText(new TextCleaner()),
+            $orderResource,
+            new PersonalData($this->createStub(OrderResource::class))
+        );
     }
 }

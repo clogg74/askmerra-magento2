@@ -233,6 +233,7 @@ bin/magento askmerra:sync --retry-failed --store=default --time=300
 bin/magento askmerra:feed:generate [--force]   # writes the feed files now
 bin/magento askmerra:payload 24-MB01 --store=default   # a product as AskMerra receives it
 bin/magento askmerra:remove --store=default    # takes a store view's products out of AskMerra
+bin/magento askmerra:orders:new-secret         # ends every pass to customers' orders at once
 ```
 
 ## Storefront
@@ -394,12 +395,23 @@ headless storefronts: see [below](#other-headless-storefronts-pwa-studio).
 ### How it works
 
 When a customer writes, the chat asks the store who is signed in and gets a pass that is valid for 15
-minutes. If the question is about orders, AskMerra hands the pass back to the store, at
+minutes (*Access time*). If the question is about orders, AskMerra hands the pass back to the store, at
 `POST /rest/V1/askmerra/orders`, and Magento answers with the orders of that customer.
 
-- The pass is encrypted with a key made from the store's own crypt key and base URL: only this Magento
-  can create or read it, not a staging copy of it. Neither the visitor, the AI nor AskMerra can name a
-  customer, and an order number of somebody else gets the same answer as one that does not exist.
+- The pass is encrypted with a key made from the store's crypt key, a random secret in its database
+  (table `flag`, created on install) and its base URL: only this Magento can create or read it, not a
+  staging copy on another address, and not whoever has only `app/etc/env.php` - the crypt key alone
+  makes no pass. Neither the visitor, the AI nor AskMerra can name a customer, and an order number of
+  somebody else gets the same answer as one that does not exist.
+- A pass is valid for 60 minutes at most, whatever the settings say, and signing out does not end
+  one already given: it lasts its access time. To end every pass at once - after a copy of the
+  database and of `env.php` got out, for example - run `bin/magento askmerra:orders:new-secret`.
+  Signed-in customers get a new pass on the next page they open; a chat that is already open says it
+  cannot see their orders until the page is reloaded.
+- Luma, Hyvä and Breeze ask for the pass at `POST /askmerra/orders/access` with the session cookie.
+  Only the store's own pages can: the request needs `X-Requested-With: XMLHttpRequest`, and a browser
+  that says it comes from another site (`Sec-Fetch-Site` other than `same-origin`) is refused.
+  ScandiPWA and other headless storefronts ask Magento's GraphQL with the customer's token.
 - The answer holds the order number, date, status, courier, tracking number and link, estimated
   delivery and products. Never names, addresses, phone numbers, e-mails, payment details or amounts.
 - Only orders that the customer also sees under *My Orders*: of the same website, from store views
@@ -460,12 +472,19 @@ ERPs and courier modules write them on the order itself instead, in columns they
 | An order with a tracking number has been handed to the courier | | Yes only if the number is written when the courier takes the parcel. Many stores print the label earlier: leave it on No, and the order counts as shipped by its Magento shipment or when it is complete |
 
 The lists offer the text and date columns of `sales_order`. Columns whose name points to personal or
-sensitive data (customer, name, e-mail, phone, address, payment, coupon, note...), Magento's own
+sensitive data (customer, name, e-mail, phone, address, payment, coupon, note, key...), Magento's own
 bookkeeping and ids of other systems are left out, and are refused as well when they are written into
-the configuration some other way. That check knows only the names: look at what a column holds before
-you choose it, because customers see it and, except for the tracking number and link, the AI provider
-receives it. If a column you need is missing because of its name, have the ERP write the value into a
-column with another name. Fields can also be set in a deployment:
+the configuration some other way. If a column you need is missing because of its name, have the ERP
+write the value into a column with another name.
+
+The values are checked too, on every answer, because an ERP may write the recipient into any column:
+a value that holds the customer's name (words of three letters or more), company, street, city,
+postcode, phone number, tax or VAT number as written on that order, or any e-mail address or phone
+number with a country code, is left out. A status text then gives way to the store's status name, a tracking link to the **Tracking pages
+of the couriers**. The couriers and tracking numbers of Magento shipments are checked the same way,
+except for names: a courier called Fan Courier says nothing about a customer called Fan. Still look at
+what a column holds before you choose it: customers see it and, except for the tracking number and
+link, the AI provider receives it. Fields can also be set in a deployment:
 
 ```bash
 bin/magento config:set --scope=stores --scope-code=default askmerra/orders/tracking_source fields

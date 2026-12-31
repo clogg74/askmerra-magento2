@@ -53,16 +53,24 @@ class Access implements HttpPostActionInterface, CsrfAwareActionInterface
 
     /**
      * No form key: pages from the full page cache may not have one yet. A page of another site can't
-     * send this header without the store's permission, nor read the answer.
+     * send this header without the store's permission, nor read the answer. Browsers also say where a
+     * request comes from (Sec-Fetch-Site): only the store's own pages may ask.
      */
     public function validateForCsrf(RequestInterface $request): ?bool
     {
-        return $request instanceof HttpRequest && $request->isXmlHttpRequest();
+        if (!$request instanceof HttpRequest || !$request->isXmlHttpRequest()) {
+            return false;
+        }
+
+        $site = strtolower((string) $request->getHeader('Sec-Fetch-Site'));
+
+        return $site === '' || $site === 'same-origin';
     }
 
     public function createCsrfValidationException(RequestInterface $request): ?InvalidRequestException
     {
-        $this->answer(403, ['message' => 'X-Requested-With: XMLHttpRequest is missing.'])->renderResult($this->response);
+        $this->answer(403, ['message' => 'Only the pages of this store may ask, with X-Requested-With: XMLHttpRequest.'])
+            ->renderResult($this->response);
 
         return new InvalidRequestException($this->response);
     }

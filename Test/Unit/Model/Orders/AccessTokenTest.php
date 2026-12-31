@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace AskMerra\Connector\Test\Unit\Model\Orders;
 
 use AskMerra\Connector\Model\Orders\AccessToken;
+use AskMerra\Connector\Model\Orders\PassSecret;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\DeploymentConfig;
 use PHPUnit\Framework\TestCase;
@@ -13,6 +14,8 @@ class AccessTokenTest extends TestCase
 {
     private const KEY = '0123456789abcdef0123456789abcdef';
     private const NEW_KEY = 'base64ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=';
+    private const SECRET = 'the secret in the database, 32 b';
+    private const BASE_URL = 'https://www.example.com/';
 
     public function testReadsTheTokensItIssued(): void
     {
@@ -139,6 +142,44 @@ class AccessTokenTest extends TestCase
         self::assertNotSame($reference, $this->tokens(self::NEW_KEY)->getCustomerReference(5, 1));
     }
 
+    /** app/etc/env.php gets out more often than the database: its crypt key alone makes no pass. */
+    public function testTheCryptKeyAloneMakesNoPass(): void
+    {
+        $tokens = $this->tokens(self::KEY);
+        $later = time() + 600;
+
+        // Made the way the module makes them: accepted, so the forging below is right.
+        self::assertSame(['customer_id' => 7, 'store_id' => 1], $tokens->read($this->forge(self::KEY . self::SECRET, 7, 1, $later)));
+        self::assertNull($tokens->read($this->forge(self::KEY, 7, 1, $later)));
+        self::assertNull($tokens->read($this->forge(self::SECRET, 7, 1, $later)));
+    }
+
+    /** Whoever could make a pass anyway gets one for an hour, not for years. */
+    public function testNoPassLivesLongerThanAnHour(): void
+    {
+        $tokens = $this->tokens(self::KEY);
+        $material = self::KEY . self::SECRET;
+
+        self::assertNotNull($tokens->read($this->forge($material, 7, 1, time() + 3600)));
+        self::assertNotNull($tokens->read($this->forge($material, 7, 1, time() + 3600 + 59)));
+        self::assertNull($tokens->read($this->forge($material, 7, 1, time() + 3600 + 120)));
+        self::assertNull($tokens->read($this->forge($material, 7, 1, time() + 10 * 365 * 86400)));
+        self::assertNull($tokens->read($this->forge($material, 7, 1, PHP_INT_MAX)));
+        // Issued for longer, it lasts an hour.
+        self::assertNotNull($tokens->read($tokens->issue(7, 1, 10 * 365 * 86400)));
+    }
+
+    /** bin/magento askmerra:orders:new-secret ends every pass. */
+    public function testANewSecretEndsEveryPass(): void
+    {
+        $before = $this->tokens(self::KEY);
+        $after = $this->tokens(self::KEY, self::BASE_URL, 'a new secret in the database, 32b');
+
+        self::assertNull($after->read($before->issue(5, 2, 900)));
+        self::assertNull($before->read($after->issue(5, 2, 900)));
+        self::assertNotSame($before->getCustomerReference(5, 1), $after->getCustomerReference(5, 1));
+    }
+
     public function testWithoutACryptKeyNothingIsIssuedOrRead(): void
     {
         $token = $this->tokens(self::KEY)->issue(1, 1, 900);
@@ -150,13 +191,25 @@ class AccessTokenTest extends TestCase
         $this->tokens('')->issue(1, 1, 900);
     }
 
-    private function tokens(?string $cryptKey, string $baseUrl = 'https://www.example.com/'): AccessToken
+    private function tokens(?string $cryptKey, string $baseUrl = self::BASE_URL, string $secret = self::SECRET): AccessToken
     {
         $deploymentConfig = $this->createStub(DeploymentConfig::class);
         $deploymentConfig->method('get')->willReturn($cryptKey);
         $scopeConfig = $this->createStub(ScopeConfigInterface::class);
         $scopeConfig->method('getValue')->willReturn($baseUrl);
+        $passSecret = $this->createStub(PassSecret::class);
+        $passSecret->method('get')->willReturn($secret);
 
-        return new AccessToken($deploymentConfig, $scopeConfig);
+        return new AccessToken($deploymentConfig, $scopeConfig, $passSecret);
+    }
+
+    /** A pass made outside the module, from this key material, as somebody who has it would. */
+    private function forge(string $material, int $customerId, int $storeId, int $expiresAt): string
+    {
+        $key = hash_hkdf('sha256', $material, 32, 'askmerra/orders/access-token/v1 ' . self::BASE_URL);
+        $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
+        $encrypted = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt(pack('JNJ', $customerId, $storeId, $expiresAt), 'v1', $nonce, $key);
+
+        return 'v1.' . sodium_bin2base64($nonce . $encrypted, SODIUM_BASE64_VARIANT_URLSAFE_NO_PADDING);
     }
 }

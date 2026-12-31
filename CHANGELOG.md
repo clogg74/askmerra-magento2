@@ -6,20 +6,29 @@
 orders - where the parcel is, what they ordered, buy it again. Off by default, per store view, under
 Stores > Configuration > AskMerra > Orders in the chat. Read
 [the README](README.md#orders-in-the-chat) before turning it on: there is a checklist, a text for your
-privacy policy and the rule a firewall or Cloudflare needs. The database does not change.
+privacy policy and the rule a firewall or Cloudflare needs. The database gets one row in the `flag`
+table: the secret of the passes.
 
 - Works on Luma, Hyvä, Breeze and ScandiPWA without changes to the theme (nothing to rebuild in the
   PWA); other headless storefronts ask with the GraphQL query `askMerraOrderAccess`, and
   `askMerraWidgetConfig` tells them whether it is on (`order_access`).
-- Magento decides whose orders are shown: the chat gets an encrypted pass that is valid for some
-  minutes, and only the same Magento can create or read it. `POST /rest/V1/askmerra/orders` answers with
-  order number, date, status, courier, tracking number and link, estimated delivery and products -
-  never names, addresses, phone numbers, e-mails, payment details or amounts.
+- Magento decides whose orders are shown: the chat gets an encrypted pass that is valid for 5 to 60
+  minutes, and only the same Magento can create or read it - its key comes from the crypt key, a random
+  secret in the database and the base URL, so a leaked `app/etc/env.php` alone makes no pass.
+  `bin/magento askmerra:orders:new-secret` ends every pass at once. `POST /rest/V1/askmerra/orders`
+  answers with order number, date, status, courier, tracking number and link, estimated delivery and
+  products - never names, addresses, phone numbers, e-mails, payment details or amounts.
+- Only the store's own pages can ask for a pass at `/askmerra/orders/access`: `X-Requested-With` is
+  required and a browser's `Sec-Fetch-Site` must say `same-origin`.
 - Settings: how many orders and how old, products and "Buy again", AskMerra's wording or the store's
   own status names, which statuses mean "delivered" (Magento's "Complete" does not), the couriers'
   tracking pages.
-- Tracking from Magento's shipments, or from the order columns an ERP or another module fills; columns
-  whose name points to personal data are left out.
+- Tracking from Magento's shipments, or from the order columns an ERP or another module fills. Columns
+  whose name points to personal data are left out, and every value is checked against the order's own
+  names, address, postcode, phone and tax numbers (and any e-mail address): what holds one is left
+  out, a status text giving way to the store's status name and a tracking link to the couriers'
+  tracking pages.
+- Product names in the chat lose control and invisible characters (such as right-to-left overrides).
 - The admin texts are translated (Romanian, German, French, Italian, Spanish).
 
 ## 1.0.3 - 2026-10-06

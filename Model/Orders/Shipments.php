@@ -11,7 +11,8 @@ use Magento\Sales\Model\ResourceModel\Order as OrderResource;
 
 /**
  * The parcels of orders: courier, tracking number and link. They come from Magento's shipments, or
- * from the columns of the order an ERP or another module fills (setting "Where tracking is kept").
+ * from the columns of the order an ERP or another module fills (setting "Where tracking is kept"); the
+ * columns are checked for the customer's details before (OrderBuilder), the shipments' tracks here.
  */
 class Shipments
 {
@@ -28,16 +29,18 @@ class Shipments
     public function __construct(
         private readonly Config $config,
         private readonly FieldText $text,
-        private readonly OrderResource $orderResource
+        private readonly OrderResource $orderResource,
+        private readonly PersonalData $personalData
     ) {
     }
 
     /**
      * @param array<int, array> $orders by order id (Orders\OrderFinder)
+     * @param array<int, array> $personal the customer's details by order id (PersonalData::of())
      * @return array<int, array{handed_over: string, shipments: CustomerOrderShipmentInterface[]}> by order id;
      *         handed_over is one of HANDED_OVER_*
      */
-    public function get(array $orders, int $storeId): array
+    public function get(array $orders, int $storeId, array $personal = []): array
     {
         $inFields = $this->config->isTrackingInOrderFields($storeId);
         $trackedIsShipped = $this->config->isTrackedOrderShipped($storeId);
@@ -50,7 +53,7 @@ class Shipments
             $shipments = [];
 
             foreach ($inFields ? [$order['fields']] : $rows[$orderId] ?? [] as $row) {
-                $shipment = $this->build($row, $links);
+                $shipment = $this->build($inFields ? $row : $this->withoutPersonalData($row, $personal[$orderId] ?? []), $links);
 
                 if ($shipment !== null && count($shipments) < self::MAX_PER_ORDER) {
                     $shipments[] = $shipment;
@@ -137,6 +140,21 @@ class Shipments
         }
 
         return $rows;
+    }
+
+    /**
+     * A track typed in the admin or written by a courier module, without what holds the customer's own
+     * details. Not names: a courier's name comes from a list (Fan Courier is no customer called Fan).
+     */
+    private function withoutPersonalData(array $row, array $details): array
+    {
+        foreach (['courier', 'tracking_number'] as $key) {
+            if ($this->personalData->isInText($row[$key] ?? null, $details, false)) {
+                $row[$key] = null;
+            }
+        }
+
+        return $row;
     }
 
     /** @param array<int, array{courier: string, url: string}> $links */

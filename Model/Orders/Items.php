@@ -6,7 +6,6 @@ namespace AskMerra\Connector\Model\Orders;
 
 use AskMerra\Connector\Api\Data\CustomerOrderItemInterface;
 use AskMerra\Connector\Model\Catalog\OrderedProducts;
-use AskMerra\Connector\Model\Catalog\TextCleaner;
 use AskMerra\Connector\Model\Orders\Data\CustomerOrderItem;
 use Magento\Sales\Model\ResourceModel\Order as OrderResource;
 
@@ -21,7 +20,7 @@ class Items
     public function __construct(
         private readonly OrderedProducts $orderedProducts,
         private readonly OrderResource $orderResource,
-        private readonly TextCleaner $textCleaner
+        private readonly FieldText $text
     ) {
     }
 
@@ -100,8 +99,9 @@ class Items
             $product = $products[$key];
 
             $items[] = [(int) $row['order_id'], new CustomerOrderItem(
-                // The line's own name: what the customer remembers buying.
-                (string) ($this->textCleaner->toLine($row['name'], self::MAX_NAME) ?? $row['sku']),
+                // The line's own name: what the customer remembers buying. Without control and invisible
+                // characters, which could hide or turn around what the chat shows.
+                (string) ($this->text->toLine($row['name'], self::MAX_NAME) ?? $row['sku']),
                 (float) $row['qty_ordered'],
                 $product['product_id'] > 0 && $product['external_id'] !== '' ? $product['external_id'] : null
             )];

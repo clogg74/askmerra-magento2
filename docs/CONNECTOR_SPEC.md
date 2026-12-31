@@ -122,8 +122,10 @@ it.
 
 **2. Who is signed in.** `POST` to the url, with the browser's session and `X-Requested-With:
 XMLHttpRequest`. A request without that header is refused (403): it stands in for a form key, which a
-cached page may not have, and a page of another site can't send it. Never cached (`Cache-Control:
-no-store`). The widget asks when the shopper writes, not on every page.
+cached page may not have, and a page of another site can't send it. So is one whose `Sec-Fetch-Site` is
+anything but `same-origin` (`same-site`, `cross-site`, `none`); browsers that send no such header are let
+through on the first rule alone. Never cached (`Cache-Control: no-store`). The widget asks when the
+shopper writes, not on every page.
 
 ```json
 {"signed_in": true, "token": "v1....", "expires_in": 900, "customer": "5b0c9a..."}
@@ -143,11 +145,18 @@ create or read it:
 - Authenticated encryption (XChaCha20-Poly1305), so that neither the browser nor AskMerra can read the
   customer id, and any change is noticed. Not the platform's general-purpose encryption when that still
   accepts old, unauthenticated formats.
-- The key comes from the platform's secret key by HKDF, with an info string for this purpose alone and
-  the store's base URL in it: a staging copy has the same secret key, and its tokens must open nothing
-  in production. The customer reference uses another info string. After a change of the secret key only
-  the new one counts, also for reading: keys are changed because the old one may have leaked.
+- The key comes by HKDF from the platform's secret key together with a random secret of 32 bytes in the
+  database, with an info string for this purpose alone and the store's base URL in it: a staging copy has
+  the same secret key, and its tokens must open nothing in production; and the platform's secret key
+  alone - a leaked configuration file (Magento's `env.php`, as in CosmicSting) - must make no token. The
+  database secret is kept out of the exported configuration (Magento: the `flag` table, so that
+  `app:config:dump` never writes it into a file) and is created on install or when missing. A command
+  replaces it (`askmerra:orders:new-secret`): every token given until then opens nothing. The customer
+  reference uses another info string. After a change of the secret key only the new one counts, also
+  for reading: keys are changed because the old one may have leaked.
 - Contents: customer id, storefront id, expiry; always of the same length. 15 minutes by default, 5-60.
+  A token never lives longer than 60 minutes, whatever the setting: one whose expiry lies further ahead
+  (plus a minute for clocks) is not valid either.
 - Anything malformed, changed or expired is just "not valid": no exception, no warning, no detail.
 
 **4. The order endpoint.** AskMerra calls `POST https://<the page's host><path>` (Magento:
@@ -425,6 +434,16 @@ The contract is in 2.5. What the store does with it:
 - **Which fields can be chosen**: text and date columns only, and none whose name points to personal,
   sensitive or internal data. The same rule runs again when an order is read: a value forced into the
   settings exposes nothing, and a column that no longer exists is ignored.
+- **What the fields hold**: an ERP may write the recipient into any column, so every value is checked
+  against the order's own details (customer and address names in words of three letters or more,
+  company, street, city, postcode, phone, fax, tax and VAT numbers; compared without accents, case or
+  punctuation, phones by their last 8 digits) and for any e-mail address or phone number with a country
+  code. A value that holds one is left out: a status text gives way to the store's status name, a link to
+  the couriers' tracking pages of the settings (links are decoded first: a postcode in the query counts).
+  The couriers and tracking numbers of the platform's own shipments are checked the same way without the
+  names: a courier called Fan Courier is not about a customer called Fan.
+- **Product names**: control characters become spaces and invisible format characters (zero-width,
+  right-to-left overrides) are removed, so that nothing hides or turns around what the chat shows.
 - **Logs**: what failed and where, never the message of the failure (a database error quotes the query),
   a token, customer id, order number or tracking number.
 

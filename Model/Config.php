@@ -49,6 +49,9 @@ class Config
     /** "Period" without a limit. Not 0: a missing or mistyped value must not mean "everything". */
     public const PERIOD_ALL = 'all';
 
+    /** The longest a pass to a customer's orders may last (Orders\AccessToken refuses longer ones). */
+    public const ORDER_TOKEN_MAX_MINUTES = 60;
+
     public const DEFAULT_API_URL = 'https://api.askmerra.com';
     public const DEFAULT_WIDGET_URL = 'https://cdn.askmerra.com/v1/widget.js';
 
@@ -436,7 +439,7 @@ class Config
     /** Minutes the pass to a customer's orders lasts; the widget gets a new one in time. */
     public function getOrderTokenLifetime(?int $storeId = null): int
     {
-        return $this->between($this->value(self::PATH_ORDERS_TOKEN_LIFETIME, $storeId), 5, 60, 15);
+        return $this->between($this->value(self::PATH_ORDERS_TOKEN_LIFETIME, $storeId), 5, self::ORDER_TOKEN_MAX_MINUTES, 15);
     }
 
     public function getApiUrl(?int $storeId = null): string

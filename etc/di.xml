@@ -21,6 +21,7 @@
                 <item name="askmerraStatus" xsi:type="object">AskMerra\Connector\Console\Command\StatusCommand</item>
                 <item name="askmerraPayload" xsi:type="object">AskMerra\Connector\Console\Command\PayloadCommand</item>
                 <item name="askmerraRemove" xsi:type="object">AskMerra\Connector\Console\Command\RemoveCommand</item>
+                <item name="askmerraOrdersNewSecret" xsi:type="object">AskMerra\Connector\Console\Command\NewOrderSecretCommand</item>
             </argument>
         </arguments>
     </type>
@@ -57,6 +58,11 @@
     <type name="AskMerra\Connector\Console\Command\RemoveCommand">
         <arguments>
             <argument name="remover" xsi:type="object">AskMerra\Connector\Model\Sync\Remover\Proxy</argument>
+        </arguments>
+    </type>
+    <type name="AskMerra\Connector\Console\Command\NewOrderSecretCommand">
+        <arguments>
+            <argument name="passSecret" xsi:type="object">AskMerra\Connector\Model\Orders\PassSecret\Proxy</argument>
         </arguments>
     </type>
 

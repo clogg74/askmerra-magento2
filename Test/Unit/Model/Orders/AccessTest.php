@@ -7,6 +7,7 @@ namespace AskMerra\Connector\Test\Unit\Model\Orders;
 use AskMerra\Connector\Model\Config;
 use AskMerra\Connector\Model\Orders\Access;
 use AskMerra\Connector\Model\Orders\AccessToken;
+use AskMerra\Connector\Model\Orders\PassSecret;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\DeploymentConfig;
 use Magento\Store\Api\Data\StoreInterface;
@@ -20,7 +21,9 @@ class AccessTest extends TestCase
     {
         $deploymentConfig = $this->createStub(DeploymentConfig::class);
         $deploymentConfig->method('get')->willReturn('0123456789abcdef0123456789abcdef');
-        $this->accessToken = new AccessToken($deploymentConfig, $this->createStub(ScopeConfigInterface::class));
+        $passSecret = $this->createStub(PassSecret::class);
+        $passSecret->method('get')->willReturn(str_repeat('s', 32));
+        $this->accessToken = new AccessToken($deploymentConfig, $this->createStub(ScopeConfigInterface::class), $passSecret);
     }
 
     public function testNoAnswerWhereTheStoreDoesNotOfferIt(): void

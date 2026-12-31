@@ -12,7 +12,7 @@ use Magento\Store\Model\ScopeInterface;
 
 /**
  * Orders as the chat shows them: what the settings allow, and never a name, address, phone number,
- * e-mail, amount or payment detail.
+ * e-mail, amount or payment detail - also not when an ERP wrote one into a column chosen for tracking.
  */
 class OrderBuilder
 {
@@ -29,6 +29,7 @@ class OrderBuilder
         private readonly Config $config,
         private readonly FieldText $text,
         private readonly Items $items,
+        private readonly PersonalData $personalData,
         private readonly Shipments $shipments,
         private readonly StatusLabels $statusLabels,
         private readonly StatusMapper $statusMapper,
@@ -44,7 +45,13 @@ class OrderBuilder
     {
         $deliveredStatuses = $this->config->getDeliveredStatuses($storeId);
         $timezone = new \DateTimeZone($this->timezone->getConfigTimezone(ScopeInterface::SCOPE_STORE, $storeId));
-        $shipments = $this->shipments->get($orders, $storeId);
+        $personal = $this->personalData->of(array_keys($orders));
+
+        foreach ($orders as $orderId => $order) {
+            $orders[$orderId]['fields'] = $this->withoutPersonalData($order['fields'], $personal[$orderId] ?? []);
+        }
+
+        $shipments = $this->shipments->get($orders, $storeId, $personal);
         // Each store view decides about the products of its own orders, wherever the customer asks.
         $withProducts = array_filter(
             $orders,
@@ -87,6 +94,29 @@ class OrderBuilder
         }
 
         return $result;
+    }
+
+    /**
+     * The order columns chosen in the settings, without the values that hold the customer's own details
+     * (PersonalData): an ERP may write the recipient into any column.
+     *
+     * @param array<string, string|null> $fields
+     * @return array<string, string|null>
+     */
+    private function withoutPersonalData(array $fields, array $details): array
+    {
+        foreach ($fields as $field => $value) {
+            // A courier's link may carry the postcode; then the tracking page of the settings is used.
+            $personal = $field === 'tracking_url'
+                ? $this->personalData->isInLink($value, $details)
+                : $this->personalData->isInText($value, $details);
+
+            if ($personal) {
+                $fields[$field] = null;
+            }
+        }
+
+        return $fields;
     }
 
     /**
